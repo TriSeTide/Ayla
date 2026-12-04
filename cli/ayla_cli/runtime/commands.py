@@ -124,6 +124,7 @@ VALUE_OPTIONS = {
     "name",
     "nickname",
     "bio",
+    "avatar",
     "visibility",
     "group",
     "group_id",

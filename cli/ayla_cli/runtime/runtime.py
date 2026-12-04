@@ -3770,7 +3770,7 @@ class Runtime:
     def _me_edit(self, parsed: ParsedCommand) -> Page:
         payload = {
             key: parsed.options[key]
-            for key in ("nickname", "status", "visibility", "name")
+            for key in ("nickname", "status", "visibility", "name", "avatar")
             if key in parsed.options
         }
         if "bio" in parsed.options:
