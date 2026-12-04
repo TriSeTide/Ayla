@@ -3179,7 +3179,7 @@ class Runtime:
             page, extra_actions + ["b 返回", "r 刷新", "? 帮助"]
         )
         page = self._add_page_footer_hint(
-            page, "收藏: p fav · 分享: p share --to <会话id>"
+            page, "收藏: p fav · 分享: p share --to <会话id> · 图片评论: p comment <内容> --image <路径>"
         )
         self._mark_page_media(page)
         return self._navigate(page)
