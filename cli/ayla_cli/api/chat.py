@@ -202,6 +202,13 @@ class ChatAPI:
         return data if isinstance(data, dict) else {}
 
     # -- group creation / management --------------------------------------
+    def open_private_conversation(self, user_id: str | int) -> dict[str, Any]:
+        """POST /chat/conversations/private/ - open or get a private conversation."""
+        data = self.post(  # type: ignore[attr-defined]
+            "/chat/conversations/private/", json={"user_id": str(user_id)}
+        )
+        return data if isinstance(data, dict) else {}
+
     def create_group_conversation(
         self,
         title: str,

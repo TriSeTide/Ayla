@@ -130,7 +130,7 @@ def build_profile(
         text_block("加入于: " + format_date(user.get("date_joined"))),
         text_block("头像: " + ("已设置" if avatar_url else "未设置")),
         text_block(""),
-        text_block("向他人展示内容: " + ("开启" if show_content else "关闭")),
+        text_block("向他人展示内容: " + ("开启 (true)" if show_content else "关闭 (false)")),
         text_block("隐私: 邮箱 " + (email or "未绑定") + " · 更换需邮箱验证"),
         text_block(""),
     ]
@@ -192,12 +192,13 @@ def build_profile_editor(
     blocks: list[dict[str, Any]] = [
         text_block("昵称: " + (nickname or "（未设置）")),
         text_block("用户名: @" + (username or "-")),
-        text_block("个性签名: " + (signature or "（未设置）")),
+        text_block("个性签名 (signature): " + (signature or "（未设置）")),
         text_block("在线状态: " + _status_label(user)),
-        text_block("向他人展示内容: " + ("开启" if user.get("show_content") else "关闭")),
+        text_block("向他人展示内容: " + ("开启 (true)" if user.get("show_content") else "关闭 (false)")),
         text_block(""),
-        text_block("字段：昵称 / 个性签名。", indent="  "),
+        text_block("字段：昵称 / 个性签名（signature）。", indent="  "),
         text_block("提交：me edit --nickname <昵称> --bio <签名>", indent="  "),
+        text_block("说明：--bio 会映射到后端 signature 字段。", indent="  "),
         text_block("状态：me status <自动|离开|勿扰|隐身>", indent="  "),
     ]
 
@@ -268,6 +269,193 @@ def build_profile_status(
         title="我的状态",
         status=status,
         actions=["me status", "b 返回", "? 帮助"],
+        data=data,
+        blocks=blocks,
+        rev=rev,
+        error=error,
+    )
+    page.text = compose_page_text(page, width=width)
+    return page
+
+
+def build_profile_show_content(
+    user: dict[str, Any],
+    badges: dict[str, Any] | None = None,
+    width: int = 100,
+    *,
+    error: str | None = None,
+    rev: int = 0,
+) -> Page:
+    """Boolean show_content form: on/off (true/false)."""
+    width = max(20, int(width or config.DEFAULT_WIDTH))
+    user = dict(user or {})
+    status = page_status(badges or {})
+    enabled = bool(user.get("show_content"))
+    label = "true" if enabled else "false"
+
+    blocks: list[dict[str, Any]] = [
+        text_block("当前: " + label),
+        text_block("可选: on / off（true / false）"),
+        text_block(""),
+        text_block("提交：me show-content on|off", indent="  "),
+    ]
+    data = {
+        "view": "profile_show_content",
+        "user": user,
+        "show_content": enabled,
+        "show_content_label": label,
+        "nav": NAV,
+        "header": ["向他人展示内容"],
+        "footer": ["提交成功后返回我的主页"],
+        "location": page_location("我", "向他人展示内容"),
+        "_width": width,
+    }
+    page = make_page(
+        route="/profile/show-content",
+        title="向他人展示内容",
+        status=status,
+        actions=["me show-content", "b 返回", "? 帮助"],
+        data=data,
+        blocks=blocks,
+        rev=rev,
+        error=error,
+    )
+    page.text = compose_page_text(page, width=width)
+    return page
+
+
+def build_profile_password(
+    user: dict[str, Any],
+    badges: dict[str, Any] | None = None,
+    width: int = 100,
+    *,
+    error: str | None = None,
+    rev: int = 0,
+) -> Page:
+    """Change-password form (email code + new password, per ChangePasswordView)."""
+    width = max(20, int(width or config.DEFAULT_WIDTH))
+    user = dict(user or {})
+    status = page_status(badges or {})
+    email = as_text(user.get("email")).strip() or "未绑定"
+
+    blocks: list[dict[str, Any]] = [
+        text_block("绑定邮箱: " + email),
+        text_block("验证码发到当前绑定邮箱；验证码一次性使用。"),
+        text_block(""),
+        text_block("字段：验证码（code） / 新密码（new_password）", indent="  "),
+        text_block("提交：me password --code <邮箱验证码> --new <新密码>", indent="  "),
+        text_block("说明：后端不校验旧密码，只校验邮箱验证码。", indent="  "),
+    ]
+    data = {
+        "view": "profile_password",
+        "user": user,
+        "fields": {"code": "", "new_password": ""},
+        "nav": NAV,
+        "header": ["修改密码"],
+        "footer": ["提交成功后返回我的主页"],
+        "location": page_location("我", "修改密码"),
+        "_width": width,
+    }
+    page = make_page(
+        route="/profile/password",
+        title="修改密码",
+        status=status,
+        actions=["me password", "b 返回", "? 帮助"],
+        data=data,
+        blocks=blocks,
+        rev=rev,
+        error=error,
+    )
+    page.text = compose_page_text(page, width=width)
+    return page
+
+
+def build_profile_email(
+    user: dict[str, Any],
+    badges: dict[str, Any] | None = None,
+    width: int = 100,
+    *,
+    error: str | None = None,
+    rev: int = 0,
+) -> Page:
+    """Change-email form (current email code + new email code, per ChangeEmailView)."""
+    width = max(20, int(width or config.DEFAULT_WIDTH))
+    user = dict(user or {})
+    status = page_status(badges or {})
+    email = as_text(user.get("email")).strip() or "未绑定"
+
+    blocks: list[dict[str, Any]] = [
+        text_block("当前邮箱: " + email),
+        text_block("未绑定邮箱时只需新邮箱验证码。"),
+        text_block(""),
+        text_block("字段：新邮箱（new_email） / 新邮箱验证码（new_code）", indent="  "),
+        text_block("提交：me email --email <新邮箱> --code <新邮箱验证码>", indent="  "),
+        text_block("已绑定邮箱时另加：--current-code <当前邮箱验证码>", indent="  "),
+    ]
+    data = {
+        "view": "profile_email",
+        "user": user,
+        "fields": {"email": "", "code": "", "current_code": ""},
+        "nav": NAV,
+        "header": ["换绑邮箱"],
+        "footer": ["提交成功后返回我的主页"],
+        "location": page_location("我", "换绑邮箱"),
+        "_width": width,
+    }
+    page = make_page(
+        route="/profile/email",
+        title="换绑邮箱",
+        status=status,
+        actions=["me email", "b 返回", "? 帮助"],
+        data=data,
+        blocks=blocks,
+        rev=rev,
+        error=error,
+    )
+    page.text = compose_page_text(page, width=width)
+    return page
+
+
+def build_profile_privacy(
+    user: dict[str, Any],
+    badges: dict[str, Any] | None = None,
+    width: int = 100,
+    *,
+    error: str | None = None,
+    rev: int = 0,
+) -> Page:
+    """Privacy menu: email rebind and password change entry points."""
+    width = max(20, int(width or config.DEFAULT_WIDTH))
+    user = dict(user or {})
+    status = page_status(badges or {})
+    email = as_text(user.get("email")).strip() or "未绑定"
+
+    blocks: list[dict[str, Any]] = [
+        text_block("当前邮箱: " + email),
+        text_block(""),
+        text_block("邮箱换绑"),
+        text_block("提交：me email --email <新邮箱> --code <新邮箱验证码>", indent="  "),
+        text_block("已绑定邮箱时另加：--current-code <当前邮箱验证码>", indent="  "),
+        text_block(""),
+        text_block("更改密码"),
+        text_block("提交：me password --code <邮箱验证码> --new <新密码>", indent="  "),
+        text_block("说明：验证码发到当前绑定邮箱，需先绑定邮箱。", indent="  "),
+    ]
+    data = {
+        "view": "profile_privacy",
+        "user": user,
+        "email": email,
+        "nav": NAV,
+        "header": ["隐私设置"],
+        "footer": [],
+        "location": page_location("我", "隐私设置"),
+        "_width": width,
+    }
+    page = make_page(
+        route="/profile/privacy",
+        title="隐私设置",
+        status=status,
+        actions=["me email", "me password", "b 返回", "? 帮助"],
         data=data,
         blocks=blocks,
         rev=rev,
@@ -382,6 +570,10 @@ __all__ = [
     "STATUS_LABELS",
     "build_profile",
     "build_profile_editor",
+    "build_profile_email",
+    "build_profile_password",
+    "build_profile_privacy",
+    "build_profile_show_content",
     "build_profile_status",
     "build_user_profile",
 ]

@@ -1701,7 +1701,10 @@ class Runtime:
         request_id = row.get("id") or row.get("request_id")
         if request_id is None:
             raise make_error("NOT_FOUND", "认证消息缺少 id")
-        self._call_api("action_request", kind, request_id, action)
+        if kind in ("leave", "notice", "leave_notice") and action == "read":
+            self._call_api("mark_leave_notice_read", request_id)
+        else:
+            self._call_api("action_request", kind, request_id, action)
         result = self._messages_requests(parsed)
         return self._append_notice(result, f"已{ {'accept': '同意', 'reject': '拒绝', 'read': '标记已读'}[action] }")
 
@@ -3654,9 +3657,13 @@ class Runtime:
             return self._me_show_content(parsed)
         if sub == "privacy":
             return self._me_privacy(parsed)
+        if sub == "password":
+            return self._me_password(parsed)
+        if sub == "email":
+            return self._me_email(parsed)
         raise make_error(
             "INVALID_COMMAND",
-            "用法：me | me edit | me status | me show-content | me privacy | user <id>",
+            "用法：me | me edit | me status | me show-content | me privacy | me password | me email | user <id>",
         )
 
     def _open_me_profile(self, parsed: ParsedCommand) -> Page:
@@ -3693,16 +3700,18 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["me edit", "me status", "me show-content", "me privacy", "fav 收藏", "b 返回", "? 帮助"],
+            ["me edit", "me status", "me show-content", "me privacy", "fav", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
     def _me_edit(self, parsed: ParsedCommand) -> Page:
         payload = {
             key: parsed.options[key]
-            for key in ("nickname", "bio", "status", "visibility", "name")
+            for key in ("nickname", "status", "visibility", "name")
             if key in parsed.options
         }
+        if "bio" in parsed.options:
+            payload["signature"] = parsed.options["bio"]
         if not payload:
             me_id = self._current_user_id()
             user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
@@ -3729,7 +3738,7 @@ class Runtime:
                 rows=[
                     f"昵称: {user.get('nickname') or '（未设置）'}",
                     f"用户名: @{user.get('username') or '-'}",
-                    f"签名: {user.get('bio') or '（未设置）'}",
+                    f"签名: {user.get('signature') or user.get('bio') or '（未设置）'}",
                     "提交: me edit --nickname <昵称> --bio <签名>",
                 ],
                 badges=badges,
@@ -3789,54 +3798,134 @@ class Runtime:
 
     def _me_show_content(self, parsed: ParsedCommand) -> Page:
         value = parsed.options.get("visibility") or " ".join(parsed.args[1:])
-        value = str(value or "").strip()
+        value = str(value or "").strip().lower()
         if value:
-            self._choice(value, ("public", "friends", "private"), "内容可见性")
-            self._call_api("update_profile", {"show_content": value})
+            truthy = {"on", "true", "1", "yes", "show"}
+            falsey = {"off", "false", "0", "no", "hide"}
+            if value in truthy:
+                enabled = True
+            elif value in falsey:
+                enabled = False
+            else:
+                raise make_error("INVALID_COMMAND", "用法：me show-content on|off")
+            self._call_api("update_profile", {"show_content": enabled})
             result = self._open_me_profile(parsed)
-            return self._append_notice(result, f"内容可见性已设为 {value}")
+            return self._append_notice(result, "已开启内容展示" if enabled else "已关闭内容展示")
         me_id = self._current_user_id()
         user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
         badges = self._fetch_badges()
-        current = user.get("show_content") or user.get("content_visibility") or "未设置"
+        if self._factory_optional("build_profile_show_content") is not None:
+            page = self._factory_make("build_profile_show_content", user, badges, width=self.width)
+            page = self._decorate(
+                page,
+                route="/profile/show-content",
+                title=page.title or "向他人展示内容",
+                data={
+                    "view": "profile_show_content",
+                    "user": user,
+                    "refresh_command": "me show-content",
+                },
+                badges=badges,
+            )
+            page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
+            return self._navigate(page)
+        current = "true" if user.get("show_content") else "false"
         page = self._generic_page(
             route="/profile/show-content",
-            title="内容可见性",
-            header=["内容可见性"],
-            rows=[f"当前: {current}", "可选: public / friends / private"],
+            title="向他人展示内容",
+            header=["向他人展示内容"],
+            rows=[f"当前: {current}", "可选: on / off（true / false）"],
             badges=badges,
-            actions=["me show-content public|friends|private", "b 返回", "? 帮助"],
+            actions=["me show-content on|off", "b 返回", "? 帮助"],
             empty="未设置",
             data={"view": "profile_show_content", "user": user},
         )
         page = self._decorate(
-            page, route="/profile/show-content", title="内容可见性",
+            page, route="/profile/show-content", title="向他人展示内容",
             data={"view": "profile_show_content", "user": user, "refresh_command": "me show-content"},
             badges=badges,
         )
         return self._navigate(page)
 
-    def _me_privacy(self, parsed: ParsedCommand) -> Page:
-        payload = {
-            key: value for key, value in parsed.options.items()
-            if key not in ("text", "image")
-        }
-        if payload:
-            self._call_api("update_profile", payload)
-            result = self._open_me_profile(parsed)
-            return self._append_notice(result, "隐私设置已更新")
+    def _me_password(self, parsed: ParsedCommand) -> Page:
+        code = str(parsed.options.get("code") or "").strip()
+        new_password = str(parsed.options.get("new") or "").strip()
         me_id = self._current_user_id()
         user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
+        badges = self._fetch_badges()
+        if not code or not new_password:
+            if self._factory_optional("build_profile_password") is not None:
+                page = self._factory_make("build_profile_password", user, badges, width=self.width)
+                page = self._decorate(
+                    page, route="/profile/password", title=page.title or "修改密码",
+                    data={"view": "profile_password", "user": user, "refresh_command": "me password"},
+                    badges=badges,
+                )
+                page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
+                return self._navigate(page)
+            raise make_error("INVALID_COMMAND", "用法：me password --code <邮箱验证码> --new <新密码>")
+        self._call_api("change_password", {"code": code, "new_password": new_password})
+        result = self._open_me_profile(parsed)
+        return self._append_notice(result, "密码已更新")
+
+    def _me_email(self, parsed: ParsedCommand) -> Page:
+        email = str(parsed.options.get("email") or "").strip()
+        code = str(parsed.options.get("code") or "").strip()
+        current_code = str(parsed.options.get("current-code") or "").strip()
+        me_id = self._current_user_id()
+        user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
+        badges = self._fetch_badges()
+        if not email or not code:
+            if self._factory_optional("build_profile_email") is not None:
+                page = self._factory_make("build_profile_email", user, badges, width=self.width)
+                page = self._decorate(
+                    page, route="/profile/email", title=page.title or "换绑邮箱",
+                    data={"view": "profile_email", "user": user, "refresh_command": "me email"},
+                    badges=badges,
+                )
+                page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
+                return self._navigate(page)
+            raise make_error("INVALID_COMMAND", "用法：me email --email <新邮箱> --code <新邮箱验证码>")
+        body: dict[str, Any] = {"new_email": email, "new_code": code}
+        if current_code:
+            body["current_code"] = current_code
+        self._call_api("change_email", body)
+        result = self._open_me_profile(parsed)
+        return self._append_notice(result, "邮箱已更新")
+
+    def _me_privacy(self, parsed: ParsedCommand) -> Page:
+        # Privacy page is read-only.  Password/email changes live in their own
+        # explicit subcommands; never treat arbitrary --key values as a profile
+        # PATCH payload.
+        if parsed.options:
+            raise make_error("INVALID_COMMAND", "用法：me privacy | me password ... | me email ...")
+        me_id = self._current_user_id()
+        user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
+        badges = self._fetch_badges()
+        if self._factory_optional("build_profile_privacy") is not None:
+            page = self._factory_make("build_profile_privacy", user, badges, width=self.width)
+            page = self._decorate(
+                page,
+                route="/profile/privacy",
+                title=page.title or "隐私设置",
+                data={
+                    "view": "profile_privacy",
+                    "user": user,
+                    "refresh_command": "me privacy",
+                },
+                badges=badges,
+            )
+            page.actions = self._with_actions(page, ["me email", "me password", "b 返回", "? 帮助"])
+            return self._navigate(page)
         privacy = user.get("privacy") if isinstance(user.get("privacy"), dict) else {}
         rows = [f"{key}: {value}" for key, value in privacy.items()] or ["（当前账号未返回隐私字段）"]
-        badges = self._fetch_badges()
         page = self._generic_page(
             route="/profile/privacy",
             title="隐私设置",
             header=["隐私设置"],
             rows=rows,
             badges=badges,
-            actions=["me privacy --key value", "b 返回", "? 帮助"],
+            actions=["me email", "me password", "b 返回", "? 帮助"],
             empty="（当前账号未返回隐私字段）",
             data={"view": "profile_privacy", "user": user},
         )

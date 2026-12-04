@@ -147,6 +147,29 @@ def test_posts_crud_comments_and_views(tmp_path):
     assert records[7][2] == {"post_ids": ["5"]}
 
 
+def test_open_private_conversation(tmp_path):
+    seed_session(tmp_path)
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append((request.method, request.url.path, body_json(request)))
+        assert request.url.path == "/api/v1/chat/conversations/private/"
+        return httpx.Response(
+            200,
+            json={"id": "c9", "type": "private", "title": "小鹿", "peer": {"id": "u2"}},
+        )
+
+    with make_client(tmp_path, handler) as client:
+        result = client.open_private_conversation("u2")
+        assert result["id"] == "c9"
+        assert result["type"] == "private"
+        assert result["peer"]["id"] == "u2"
+
+    assert seen == [
+        ("POST", "/api/v1/chat/conversations/private/", {"user_id": "u2"})
+    ]
+
+
 def test_group_management_methods(tmp_path):
     seed_session(tmp_path)
     records = []

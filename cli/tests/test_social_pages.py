@@ -12,7 +12,16 @@ from ayla_cli.pages.posts import (
     build_posts_hub,
     build_user_posts,
 )
-from ayla_cli.pages.profile import build_profile, build_profile_editor, build_profile_status, build_user_profile
+from ayla_cli.pages.profile import (
+    build_profile,
+    build_profile_editor,
+    build_profile_email,
+    build_profile_password,
+    build_profile_privacy,
+    build_profile_show_content,
+    build_profile_status,
+    build_user_profile,
+)
 from ayla_cli.pages.search import build_search
 from ayla_cli.render.text import render_page, render_repl_page
 
@@ -452,7 +461,8 @@ def test_profile_editor_submit_hint() -> None:
     assert page.title == "编辑资料"
     assert "昵称: 阿狸" in page.text
     assert "用户名: @ayla" in page.text
-    assert "个性签名: 愿星光与你同在" in page.text
+    assert "个性签名 (signature): 愿星光与你同在" in page.text
+    assert "--bio 会映射到后端 signature 字段" in page.text
     assert "提交：me edit --nickname <昵称> --bio <签名>" in page.text
     assert "me edit" in page.actions
     assert all(not action.startswith("/") for action in page.actions)
@@ -475,6 +485,43 @@ def test_profile_content_and_privacy() -> None:
 
     empty = build_profile(USER, {"posts": []}, BADGES)
     assert "还没有发帖" in empty.text
+
+
+def test_profile_show_content_uses_boolean_and_on_off() -> None:
+    page = build_profile_show_content(USER, BADGES)
+    assert page.route == "/profile/show-content"
+    assert "当前: true" in page.text
+    assert "可选: on / off（true / false）" in page.text
+    assert "提交：me show-content on|off" in page.text
+
+    off = build_profile_show_content({**USER, "show_content": False}, BADGES)
+    assert "当前: false" in off.text
+
+
+def test_profile_privacy_menu_hints() -> None:
+    page = build_profile_privacy(USER, BADGES)
+    assert page.route == "/profile/privacy"
+    assert "当前邮箱: ayla@example.com" in page.text
+    assert "提交：me email --email <新邮箱> --code <新邮箱验证码>" in page.text
+    assert "提交：me password --code <邮箱验证码> --new <新密码>" in page.text
+    assert "me email" in page.actions and "me password" in page.actions
+
+
+def test_profile_password_form_hint() -> None:
+    page = build_profile_password(USER, BADGES)
+    assert page.route == "/profile/password"
+    assert "绑定邮箱: ayla@example.com" in page.text
+    assert "提交：me password --code <邮箱验证码> --new <新密码>" in page.text
+    assert "me password" in page.actions
+
+
+def test_profile_email_form_hint() -> None:
+    page = build_profile_email(USER, BADGES)
+    assert page.route == "/profile/email"
+    assert "当前邮箱: ayla@example.com" in page.text
+    assert "提交：me email --email <新邮箱> --code <新邮箱验证码>" in page.text
+    assert "--current-code <当前邮箱验证码>" in page.text
+    assert "me email" in page.actions
 
 
 def test_profile_status_uses_chinese_labels() -> None:
@@ -575,6 +622,10 @@ def test_social_widths_80_and_100_never_overflow() -> None:
             build_profile(USER, CONTENT, BADGES, width=width),
             build_profile_editor(USER, BADGES, width=width),
             build_profile_status(USER, BADGES, width=width),
+            build_profile_show_content(USER, BADGES, width=width),
+            build_profile_password(USER, BADGES, width=width),
+            build_profile_privacy(USER, BADGES, width=width),
+            build_profile_email(USER, BADGES, width=width),
             build_user_profile(USER, "friend", [POST_A], BADGES, width=width),
         ]
         for page in pages:
@@ -595,6 +646,10 @@ def test_social_actions_are_plain_and_layer_hint_is_singular() -> None:
         build_profile(USER, CONTENT, BADGES),
         build_profile_editor(USER, BADGES),
         build_profile_status(USER, BADGES),
+        build_profile_show_content(USER, BADGES),
+        build_profile_password(USER, BADGES),
+        build_profile_privacy(USER, BADGES),
+        build_profile_email(USER, BADGES),
         build_user_profile(USER, "friend", [POST_A], BADGES),
     ]
     for page in pages:

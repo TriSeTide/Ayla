@@ -631,8 +631,16 @@ class FakeClient:
 
     def update_profile(self, payload):
         self.calls.append(("update_profile", copy.deepcopy(payload)))
-        self.me.update({k: v for k, v in payload.items() if k in ("nickname", "bio", "status")})
+        self.me.update({k: v for k, v in payload.items() if k in ("nickname", "bio", "signature", "status", "show_content")})
         return copy.deepcopy(self.me)
+
+    def change_password(self, payload):
+        self.calls.append(("change_password", copy.deepcopy(payload)))
+        return {"ok": True}
+
+    def change_email(self, payload):
+        self.calls.append(("change_email", copy.deepcopy(payload)))
+        return {"ok": True}
 
     def get_relationship(self, user_id):
         return {"relation": "friend" if str(user_id) == "u2" else "none", "user": copy.deepcopy(self.users.get(str(user_id)) or {})}
@@ -1355,6 +1363,34 @@ def test_search_query_history_clear_and_open(tmp_path):
 # ---------------------------------------------------------------------------
 # Me / user / favorites
 # ---------------------------------------------------------------------------
+def test_me_signature_show_content_password_email(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("me edit --bio 新签名")
+        assert any(
+            call[0] == "update_profile" and call[1].get("signature") == "新签名"
+            and "bio" not in call[1]
+            for call in client.calls
+        )
+        runtime.execute("me show-content on")
+        assert any(
+            call[0] == "update_profile" and call[1].get("show_content") is True
+            for call in client.calls
+        )
+        runtime.execute("me password --code 123456 --new secret")
+        assert any(call[0] == "change_password" for call in client.calls)
+        runtime.execute("me email --email a@b.com --code 654321 --current-code 111111")
+        assert any(
+            call[0] == "change_email"
+            and call[1] == {"new_email": "a@b.com", "new_code": "654321", "current_code": "111111"}
+            for call in client.calls
+        )
+        page = runtime.execute("me show-content").page
+        assert page.route == "/profile/show-content"
+    finally:
+        runtime.close()
+
+
 def test_me_profile_edit_status_privacy(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
@@ -1364,8 +1400,8 @@ def test_me_profile_edit_status_privacy(tmp_path):
         assert any(call[0] == "update_profile" for call in client.calls)
         runtime.execute("me status 忙碌")
         assert any(call[0] == "update_profile" and call[1].get("status") == "忙碌" for call in client.calls)
-        runtime.execute("me show-content friends")
-        assert any(call[0] == "update_profile" and call[1].get("show_content") == "friends" for call in client.calls)
+        runtime.execute("me show-content on")
+        assert any(call[0] == "update_profile" and call[1].get("show_content") is True for call in client.calls)
         status_page = runtime.execute("me status").page
         assert status_page.route == "/profile/status"
         assert "当前状态" in status_page.text
