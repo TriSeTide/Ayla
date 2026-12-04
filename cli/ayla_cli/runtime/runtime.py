@@ -1659,7 +1659,15 @@ class Runtime:
             if self._api(method) is None:
                 continue
             try:
-                envelope = self._call_api(method)
+                if method == "list_requests":
+                    # Web only renders incoming pending friend requests; the
+                    # default API also returns sent/accepted history, which
+                    # shifts m accept <n> onto the wrong row.
+                    envelope = self._call_api(
+                        method, direction="incoming", status="pending"
+                    )
+                else:
+                    envelope = self._call_api(method)
                 rows = self._rows(envelope)
             except Exception:
                 rows = []
