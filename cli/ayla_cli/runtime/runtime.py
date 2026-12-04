@@ -1850,6 +1850,13 @@ class Runtime:
             for key in ("title", "announcement", "avatar", "join_policy")
             if key in parsed.options
         }
+        avatar_image = parsed.options.get("avatar-image")
+        if avatar_image:
+            uploaded = self.client.upload_image(str(avatar_image))
+            media_id = self._extract_media_id(uploaded)
+            if not media_id:
+                raise MediaError(f"群头像上传未返回 media_id：{avatar_image}")
+            fields["avatar"] = f"/api/v1/media/{media_id}/content"
         if not fields:
             raise make_error("INVALID_COMMAND", "用法：gr edit <id> --title <标题> [--announcement <公告>]")
         self._call_api("patch_conversation", conv_id, fields)
@@ -2216,7 +2223,7 @@ class Runtime:
                 page,
                 "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员序号> <角色> · gr kick <成员序号> · gr transfer <成员序号> · gr leave · gr dissolve <id>",
             )
-            page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL>")
+            page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL> | --avatar-image <路径>")
         return self._navigate(page)
 
     # ------------------------------------------------------------------
@@ -3793,6 +3800,13 @@ class Runtime:
         }
         if "bio" in parsed.options:
             payload["signature"] = parsed.options["bio"]
+        avatar_image = parsed.options.get("avatar-image")
+        if avatar_image:
+            uploaded = self.client.upload_image(str(avatar_image))
+            media_id = self._extract_media_id(uploaded)
+            if not media_id:
+                raise MediaError(f"头像上传未返回 media_id：{avatar_image}")
+            payload["avatar"] = f"/api/v1/media/{media_id}/content"
         if not payload:
             me_id = self._current_user_id()
             user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}

@@ -197,7 +197,7 @@ def build_profile_editor(
         text_block("向他人展示内容: " + ("开启 (true)" if user.get("show_content") else "关闭 (false)")),
         text_block(""),
         text_block("字段：昵称 / 个性签名（signature）。", indent="  "),
-        text_block("提交：me edit --nickname <昵称> --bio <签名> --avatar <URL>", indent="  "),
+        text_block("提交：me edit --nickname <昵称> --bio <签名> --avatar <URL> | --avatar-image <路径>", indent="  "),
         text_block("说明：--bio 会映射到后端 signature 字段。", indent="  "),
         text_block("状态：me status <自动|离开|勿扰|隐身>", indent="  "),
     ]
