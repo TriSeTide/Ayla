@@ -281,9 +281,17 @@ def build_voice_hub(
         blocks.append(text_block("还没有语音房"))
         blocks.append(text_block("输入 v create 创建第一个语音房", indent="  "))
 
-    actions = ["v open <n>", "v create", "v studio", "r", "b"]
+    actions = [
+        "v open <n>",
+        "v create",
+        "v all",
+        "v studio",
+        "r",
+        "b",
+    ]
     footer = [
         f"共 {len(all_rooms)} 个语音房 · 当前显示 {len(visible)} 个 · r 刷新",
+        "筛选: v all|public|friends|active|mine",
         NAV_HINT,
     ]
     data = {

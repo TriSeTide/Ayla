@@ -303,9 +303,16 @@ def build_games_hub(
         blocks.append(text_block("还没有桌游室"))
         blocks.append(text_block("输入 g create 建一个房间", indent="  "))
 
-    actions = ["g open <n>", "g create", "r", "b"]
+    actions = [
+        "g open <n>",
+        "g create",
+        "g all",
+        "r",
+        "b",
+    ]
     footer = [
         f"共 {len(all_rooms)} 个桌游室 · 当前显示 {len(visible)} 个 · r 刷新",
+        "筛选: g all|public|friends|mine|waiting|playing",
         NAV_HINT,
     ]
     data = {

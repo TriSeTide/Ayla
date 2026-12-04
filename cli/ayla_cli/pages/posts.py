@@ -297,9 +297,16 @@ def build_posts_hub(
                 )
             )
 
-    footer = [f"已显示 {len(posts)} 条 · " + ("n 下一页 · " if has_more else "") + "r 刷新"]
+    footer = [
+        f"已显示 {len(posts)} 条 · " + ("n 下一页 · " if has_more else "") + "r 刷新",
+        "筛选: p all|hot|public|friends|mine",
+    ]
 
-    actions: list[str] = ["p open <n>", "p create"]
+    actions: list[str] = [
+        "p open <n>",
+        "p create",
+        "p all",
+    ]
     if dedicated:
         actions.append("b 返回")
     else:

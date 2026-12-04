@@ -224,9 +224,17 @@ def build_live_hub(
         blocks.append(text_block("还没有直播间"))
         blocks.append(text_block("输入 l create 发起第一场直播吧", indent="  "))
 
-    actions = ["l open <n>", "l create", "l studio", "r", "b"]
+    actions = [
+        "l open <n>",
+        "l create",
+        "l all",
+        "l studio",
+        "r",
+        "b",
+    ]
     footer = [
         f"共 {len(all_rooms)} 个直播间 · 当前显示 {len(visible)} 个 · r 刷新",
+        "筛选: l all|live|public|friends|idle|mine",
         NAV_HINT,
     ]
     data = {
