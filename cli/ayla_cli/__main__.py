@@ -239,8 +239,8 @@ def _repl(screen_mode: str = "auto") -> int:
             except EOFError:
                 break
             except KeyboardInterrupt:
-                screen.draw(runtime.read())
-                continue
+                # Ctrl+C is the explicit exit gesture for the CLI REPL.
+                break
             finally:
                 if hot is not None:
                     hot.set_awaiting_input(False)
