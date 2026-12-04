@@ -530,17 +530,17 @@ def test_user_profile_relations_and_content_guard() -> None:
     assert friend.title == "小鹿的主页"
     assert "关系：好友" in friend.text
     assert "你们已是好友" in friend.text
-    assert "user message <id>" in friend.actions
+    assert "user message u2" in friend.actions
     assert "他的内容 · 帖子（1）" in friend.text
     assert "收藏永不对外展示" in friend.text
 
     none = build_user_profile(friend_user, "none", [], BADGES)
     assert "你与对方还不是好友" in none.text
-    assert "user friend <id>" in none.actions and "user message <id>" in none.actions
+    assert "user friend u2" in none.actions and "user message u2" in none.actions
 
     pending_sent = build_user_profile(friend_user, "pending_sent", [], BADGES)
     assert "好友申请已发送" in pending_sent.text
-    assert "user friend <id>" not in pending_sent.actions
+    assert "user friend u2" not in pending_sent.actions
 
     pending_received = build_user_profile(friend_user, "pending_received", [], BADGES)
     assert "对方已向你发送好友申请" in pending_received.text

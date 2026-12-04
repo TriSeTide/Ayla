@@ -528,13 +528,13 @@ def build_user_profile(
 
     actions: list[str] = []
     if relation == "friend":
-        actions.append("user message <id>")
+        actions.append(f"user message {user_id}")
     elif relation == "pending_received":
         actions.append("m requests")
     elif relation == "none":
-        actions.extend(["user friend <id>", "user message <id>"])
+        actions.extend([f"user friend {user_id}", f"user message {user_id}"])
     if content_visible:
-        actions.append("p user <id>")
+        actions.append(f"p user {user_id}")
     actions.extend(["b 返回", "? 帮助"])
 
     footer: list[str] = []
