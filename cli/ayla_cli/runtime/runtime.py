@@ -3378,9 +3378,18 @@ class Runtime:
         else:
             content = parsed.options.get("content") or " ".join(args[1:])
         content = str(content or "").strip()
-        if not content:
-            return self._append_notice(copy.deepcopy(self._state.current), "用法：p comment <内容>")
+        if not content and not parsed.images:
+            return self._append_notice(copy.deepcopy(self._state.current), "用法：p comment <内容> [--image <路径>]")
         payload: dict[str, Any] = {"content": content, "idempotency_key": uuid.uuid4().hex}
+        if parsed.images:
+            image_ids: list[str] = []
+            for path in parsed.images:
+                uploaded = self.client.upload_image(path)
+                media_id = self._extract_media_id(uploaded)
+                if not media_id:
+                    raise MediaError(f"评论图片上传未返回 media_id：{path}")
+                image_ids.append(str(media_id))
+            payload["images"] = image_ids
         if reply:
             payload["reply_to"] = reply_to
         self._call_api("create_comment", post_id, payload)
