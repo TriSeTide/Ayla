@@ -360,6 +360,20 @@ def test_chats_open_uses_user_primary_key_and_reply_payload(tmp_path):
         runtime.close()
 
 
+def test_chats_list_and_open_accept_short_user_id(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    client.privates[0]["members"][0]["user"]["short_id"] = "U2SHORT"
+    try:
+        page = runtime.execute("/chats").page
+        assert page.data["conversations"][0]["open_id"] == "U2SHORT"
+        result = runtime.execute("/chats open U2SHORT text 短 ID 回复")
+        assert result.ok, result.error
+        assert result.page.route == "/chat/c1"
+        assert client.sent[-1][1]["content"] == "短 ID 回复"
+    finally:
+        runtime.close()
+
+
 def test_text_send_updates_page_and_clears_draft(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:

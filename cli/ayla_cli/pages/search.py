@@ -66,7 +66,7 @@ def _join_policy_label(item: dict[str, Any]) -> str:
 
 def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list[dict[str, Any]]:
     lines: list[dict[str, Any]] = []
-    key = as_text(item.get("id")) or str(index)
+    key = as_text(item.get("short_id") if kind == "user" else item.get("id")) or str(index)
     if kind == "user":
         name = display_name(item, "用户")
         username = as_text(item.get("username"))

@@ -462,6 +462,10 @@ class ChannelMemberActionView(APIView):
         if ch is None:
             return _not_found()
         action = request.data.get("action")
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return _not_found("成员不存在")
+        user_id = peer.pk
         try:
             if action == "kick":
                 services.kick_member(ch, request.user, user_id)

@@ -1477,7 +1477,7 @@ class Runtime:
                 raise make_error("NOT_FOUND", f"没有第 {target} 个好友")
             row = rows[index - 1]
             friend = row.get("user") if isinstance(row.get("user"), dict) else row
-            user_id = friend.get("id") if isinstance(friend, dict) else None
+            user_id = (friend.get("short_id") or friend.get("id")) if isinstance(friend, dict) else None
             if user_id is not None:
                 try:
                     return self._open_private_with_user(str(user_id), parsed)
@@ -1493,7 +1493,7 @@ class Runtime:
             if 1 <= index <= len(rows):
                 row = rows[index - 1]
                 user = row.get("user") or row.get("from_user")
-                user_id = user.get("id") if isinstance(user, dict) else None
+                user_id = (user.get("short_id") or user.get("id")) if isinstance(user, dict) else None
                 if user_id is not None:
                     try:
                         return self._open_private_with_user(str(user_id), parsed)
@@ -1519,7 +1519,7 @@ class Runtime:
         conversations = []
         for item in self._list_conversations("private"):
             conv = dict(item or {})
-            conv["open_id"] = self._peer_user_id(conv)
+            conv["open_id"] = self._peer_public_id(conv)
             conversations.append(conv)
         badges = self._fetch_badges()
         page = self._factory_make("build_messages", conversations, badges)
@@ -1632,7 +1632,7 @@ class Runtime:
             if row is None:
                 raise make_error("NOT_FOUND", f"没有用户 {target} 的好友记录")
             user = row.get("user") if isinstance(row.get("user"), dict) else row
-            user_id = user.get("id") if isinstance(user, dict) else None
+            user_id = (user.get("short_id") or user.get("id")) if isinstance(user, dict) else None
             if user_id is None:
                 raise make_error("NOT_FOUND", "好友缺少 user id")
             self._call_api("delete_friend", str(user_id))
@@ -3000,7 +3000,10 @@ class Runtime:
         if sub == "user":
             if len(args) < 2:
                 raise make_error("INVALID_COMMAND", "用法：p user <id>")
-            return self._posts_for(parsed, scope=None, owner=args[1], filter_name="all", route=f"/user/{args[1]}/posts", view="user_posts", title=f"帖子 · {args[1]}")
+            user = dict(self._call_api("get_user", args[1]) or {})
+            canonical = str(user.get("id") or args[1])
+            public = str(user.get("short_id") or args[1])
+            return self._posts_for(parsed, scope=None, owner=canonical, filter_name="all", route=f"/user/{public}/posts", view="user_posts", title=f"帖子 · {public}")
         if sub == "create":
             return self._post_create(parsed)
         if sub == "fav":
@@ -3566,7 +3569,7 @@ class Runtime:
             user = row.get("user") if isinstance(row.get("user"), dict) else row
             if not isinstance(user, dict):
                 continue
-            if str(user.get("id") or "") == text:
+            if str(user.get("id") or "") == text or str(user.get("short_id") or "") == text:
                 return str(user.get("id"))
         raise make_error("NOT_FOUND", f"成员用户 id={target} 不在当前列表")
 
@@ -3675,14 +3678,15 @@ class Runtime:
         entry = None
         for row in flat:
             item = row.get("item") if isinstance(row.get("item"), dict) else {}
-            if str(self._id_of(item) or row.get("id") or "") == target_id:
+            public_id = item.get("short_id") if row.get("type") in ("user", "users") else None
+            if str(public_id or self._id_of(item) or row.get("id") or "") == target_id:
                 entry = row
                 break
         if entry is None:
             raise make_error("NOT_FOUND", f"没有 id={target} 的搜索结果")
         type_name = str(entry.get("type") or "").lower()
         item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
-        item_id = self._id_of(item)
+        item_id = (item.get("short_id") or self._id_of(item)) if type_name in ("user", "users") else self._id_of(item)
         if type_name in ("user", "users"):
             return self._open_user_profile(item_id, parsed)
         if type_name in ("group", "groups"):
@@ -4042,14 +4046,16 @@ class Runtime:
         user = dict(self._call_api("get_user", user_id) or {})
         if not user:
             raise make_error("NOT_FOUND", f"用户不存在：{user_id}")
-        relationship = self._call_api("get_relationship", user_id)
+        public_id = str(user.get("short_id") or user_id)
+        canonical_id = str(user.get("id") or user_id)
+        relationship = self._call_api("get_relationship", canonical_id)
         relationship = dict(relationship) if isinstance(relationship, dict) else {}
-        posts = self._rows(self._call_api("list_posts", owner=user_id, limit=20))
+        posts = self._rows(self._call_api("list_posts", owner=canonical_id, limit=20))
         badges = self._fetch_badges()
         page = self._factory_make("build_user_profile", user, relationship, posts, badges)
         page = self._decorate(
             page,
-            route=f"/user/{user_id}",
+            route=f"/user/{public_id}",
             title=page.title or "用户主页",
             data={
                 "view": "user_profile",
@@ -4057,22 +4063,42 @@ class Runtime:
                 "relationship": relationship,
                 "posts": posts,
                 "badges": dict(badges),
-                "refresh_command": f"user {user_id}",
+                "refresh_command": f"user {public_id}",
             },
             badges=badges,
         )
         page.actions = self._with_actions(
             page,
             [
-                f"user friend {user_id}",
-                f"user message {user_id}",
-                f"p user {user_id}",
+                f"user friend {public_id}",
+                f"user message {public_id}",
+                f"p user {public_id}",
                 "b 返回",
                 "r 刷新",
                 "? 帮助",
             ],
         )
         return self._navigate(page)
+
+    def _peer_public_id(self, conversation: dict) -> str:
+        """Short stable user id when available; UUID fallback for old servers."""
+        peer = conversation.get("peer")
+        if isinstance(peer, dict):
+            value = peer.get("short_id") or peer.get("id")
+            if value is not None and str(value) != "":
+                return str(value)
+        me = str(self._current_user_id() or "")
+        for member in conversation.get("members") or []:
+            user = member.get("user") if isinstance(member, dict) else member
+            if isinstance(user, dict) and user.get("id") is not None:
+                candidate = str(user["id"])
+                if candidate != me:
+                    return str(user.get("short_id") or candidate)
+        for key in ("peer_short_id", "open_id", "peer_user_id", "user_id"):
+            value = conversation.get(key)
+            if value is not None and str(value) != "":
+                return str(value)
+        return ""
 
     def _peer_user_id(self, conversation: dict) -> str:
         """Immutable user primary key for a private conversation."""
@@ -4132,12 +4158,16 @@ class Runtime:
         for conv in conversations:
             ids = set()
             peer = conv.get("peer")
-            if isinstance(peer, dict) and peer.get("id") is not None:
-                ids.add(str(peer.get("id")))
+            if isinstance(peer, dict):
+                for key in ("id", "short_id"):
+                    if peer.get(key) is not None:
+                        ids.add(str(peer.get(key)))
             for member in conv.get("members") or []:
                 user = member.get("user") if isinstance(member, dict) else member
-                if isinstance(user, dict) and user.get("id") is not None:
-                    ids.add(str(user.get("id")))
+                if isinstance(user, dict):
+                    for key in ("id", "short_id"):
+                        if user.get(key) is not None:
+                            ids.add(str(user.get(key)))
             if str(user_id) in ids:
                 detail = self._conversation_detail(str(conv.get("id")), fallback=conv)
                 return self._navigate(self._build_conversation_page(detail, push=False))

@@ -13,6 +13,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
     """对外公开的用户信息（不含密码/邮箱）。"""
 
     id = serializers.CharField(read_only=True)
+    short_id = serializers.CharField(read_only=True)
     online = serializers.SerializerMethodField()
     display_status = serializers.SerializerMethodField()
     show_content = serializers.BooleanField(read_only=True)
@@ -21,6 +22,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             "id",
+            "short_id",
             "username",
             "nickname",
             "avatar",
@@ -35,7 +37,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
             "live_room_id",
             "show_content",
         ]
-        read_only_fields = ["id", "date_joined"]
+        read_only_fields = ["id", "short_id", "date_joined"]
 
     @staticmethod
     def _is_online(obj) -> bool:
@@ -159,13 +161,12 @@ class FriendRequestSerializer(serializers.ModelSerializer):
         ]
 
     def validate_to_user_id(self, value: str) -> str:
-        if value == self.context["request"].user.id:
-            raise serializers.ValidationError("不能添加自己为好友")
-        try:
-            User.objects.get(pk=value)
-        except User.DoesNotExist:
+        target = User.resolve_identifier(value)
+        if target is None:
             raise serializers.ValidationError("目标用户不存在")
-        return value
+        if target.pk == self.context["request"].user.pk:
+            raise serializers.ValidationError("不能添加自己为好友")
+        return target.pk
 
     @transaction.atomic
     def create(self, validated_data):

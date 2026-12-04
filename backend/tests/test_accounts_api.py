@@ -80,7 +80,10 @@ class TestAuthRequired:
         client, user = auth_client(username="erin")
         resp = client.get("/api/v1/me/")
         assert resp.status_code == 200
-        assert resp.json()["id"] == str(user.id)
+        body = resp.json()
+        assert body["id"] == str(user.id)
+        assert len(body["short_id"]) == 8
+        assert body["short_id"] != body["id"]
 
 
 @pytest.mark.django_db
@@ -195,3 +198,11 @@ class TestUserSearch:
         client, user = auth_client(username="self_user")
         resp = client.get("/api/v1/users/search/", {"q": "self"})
         assert resp.json() == []
+
+    def test_user_detail_accepts_short_id(self, auth_client, user_factory):
+        target = user_factory(username="short_target", nickname="短 ID 目标")
+        client, _ = auth_client(username="short_viewer")
+        resp = client.get(f"/api/v1/users/{target.short_id}/")
+        assert resp.status_code == 200
+        assert resp.json()["id"] == str(target.id)
+        assert resp.json()["short_id"] == target.short_id

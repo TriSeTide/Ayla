@@ -8,6 +8,7 @@
 
 玩法引擎、WS 对局通道非本期目标（进入房间后前端为占位界面）。
 """
+from django.contrib.auth import get_user_model
 from django.db.models import Count, Exists, OuterRef
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -22,6 +23,8 @@ from apps.common.visibility import (
     can_view,
     visible_queryset,
 )
+
+User = get_user_model()
 
 from . import services
 from .models import GameRoom, GameRoomMember
@@ -258,6 +261,10 @@ class RoomMemberActionView(APIView):
         room = _get_room_or_404(room_id)
         if room is None:
             return _not_found("房间不存在")
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return _not_found("成员不存在")
+        user_id = peer.pk
         try:
             if request.data.get("action") == "kick":
                 services.kick_member(room, request.user, user_id)

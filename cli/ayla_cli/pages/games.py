@@ -394,13 +394,15 @@ def _effective_members(
 
 def _member_row(index: int, member: dict[str, Any], room: dict[str, Any]) -> str:
     user_id = _member_user_id(member)
+    user = member.get("user") if isinstance(member.get("user"), dict) else {}
+    key = as_text(user.get("short_id") or user.get("id")) or str(index)
     name = _member_name(member)
     tags: list[str] = []
     if user_id and user_id == as_text(room.get("owner_id")):
         tags.append("房主")
     if member.get("is_self") is True:
         tags.append("我")
-    line = f"{index:>2}. {name}"
+    line = f"{key:>2}. {name}"
     seat = member.get("seat")
     if seat is not None:
         line += f" · 座位 {as_int(seat)}"

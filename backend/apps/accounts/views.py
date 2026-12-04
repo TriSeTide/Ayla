@@ -324,7 +324,9 @@ class UserSearchView(generics.ListAPIView):
         qs = User.objects.exclude(pk=self.request.user.pk)
         if not q:
             return qs.none()
-        matches = qs.filter(Q(username__icontains=q) | Q(nickname__icontains=q))
+        matches = qs.filter(
+            Q(username__icontains=q) | Q(nickname__icontains=q) | Q(short_id__icontains=q)
+        )
         return matches if page_requested(self.request) else matches[:20]
 
     def list(self, request, *args, **kwargs):
@@ -349,9 +351,8 @@ class UserDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, user_id):
-        try:
-            target = User.objects.get(pk=user_id)
-        except (User.DoesNotExist, ValueError, TypeError):
+        target = User.resolve_identifier(user_id)
+        if target is None:
             return Response({"detail": "用户不存在"}, status=status.HTTP_404_NOT_FOUND)
 
         if str(target.pk) == str(request.user.pk):
@@ -513,6 +514,10 @@ class FriendDeleteView(APIView):
     """删除好友（双向删除）。"""
 
     def delete(self, request, user_id):
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return Response({"detail": "用户不存在"}, status=status.HTTP_404_NOT_FOUND)
+        user_id = peer.pk
         deleted = Friendship.objects.filter(
             Q(user=request.user, friend_id=user_id)
             | Q(user_id=user_id, friend=request.user)
@@ -524,7 +529,6 @@ class FriendDeleteView(APIView):
         # 双向删除 ⇒ 双方都要通知。
         from apps.chat.services import broadcast_friendship_changed
 
-        peer = User.objects.filter(pk=user_id).first()
         if peer is not None:
             broadcast_friendship_changed(request.user, peer, action="removed")
         return Response(status=status.HTTP_204_NO_CONTENT)

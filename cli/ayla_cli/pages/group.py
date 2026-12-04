@@ -447,7 +447,7 @@ def _member_rows(members: list[dict[str, Any]], width: int) -> list[dict[str, An
         name = user_display_name(user, "未知成员")
         role = _ROLE_LABELS.get(as_text((member or {}).get("role")), "成员")
         online = "在线" if (user or {}).get("online") else "离线"
-        key = as_text(user.get("id")) or str(index)
+        key = as_text(user.get("short_id") or user.get("id")) or str(index)
         line = f"{key:>2}. {name} · {role} · {online}"
         blocks.append(text_block(truncate_display(line, max(20, width))))
     return blocks

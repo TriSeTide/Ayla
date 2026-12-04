@@ -89,11 +89,16 @@ def test_migration_0004_maps_online_to_auto():
 
     executor = MigrationExecutor(connection)
     executor.migrate([("accounts", "0003_user_show_content")])
-    user = User.objects.create_user(username="mig_online", password="x")
+    old_apps = executor.loader.project_state([("accounts", "0003_user_show_content")]).apps
+    OldUser = old_apps.get_model("accounts", "User")
+    user = OldUser.objects.create(username="mig_online", password="x")
     # 绕过模型 choices 直接写库，模拟存量 online 数据
-    User.objects.filter(pk=user.pk).update(status="online")
+    OldUser.objects.filter(pk=user.pk).update(status="online")
 
     executor = MigrationExecutor(connection)
     executor.migrate([("accounts", "0004_user_status_auto")])
-    user.refresh_from_db()
-    assert user.status == "auto"
+    new_apps = executor.loader.project_state([("accounts", "0004_user_status_auto")]).apps
+    NewUser = new_apps.get_model("accounts", "User")
+    assert NewUser.objects.get(pk=user.pk).status == "auto"
+    # Restore the latest schema for the remaining tests in this process.
+    MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

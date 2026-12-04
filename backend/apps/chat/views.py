@@ -184,9 +184,8 @@ class PrivateConversationView(APIView):
             return Response(
                 {"detail": "缺少 user_id"}, status=status.HTTP_400_BAD_REQUEST
             )
-        try:
-            peer = User.objects.get(pk=user_id)
-        except User.DoesNotExist:
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
             return _not_found("目标用户不存在")
         if peer.id == request.user.id:
             return Response(
@@ -217,7 +216,7 @@ class GroupCreateView(APIView):
             return Response(
                 {"detail": "成员数超限"}, status=status.HTTP_400_BAD_REQUEST
             )
-        users = list(User.objects.filter(pk__in=member_ids))
+        users = [u for uid in member_ids if (u := User.resolve_identifier(uid)) is not None]
         conv = Conversation.objects.create(
             type=Conversation.TYPE_GROUP,
             title=title,
@@ -796,9 +795,8 @@ class MemberAddView(APIView):
             )
         added = 0
         for uid in user_ids:
-            try:
-                u = User.objects.get(pk=str(uid))
-            except (User.DoesNotExist, ValueError):
+            u = User.resolve_identifier(uid)
+            if u is None:
                 continue
             _, created = ConversationMember.objects.get_or_create(
                 conversation=conv, user=u, defaults={"role": ConversationMember.ROLE_MEMBER}
@@ -815,6 +813,10 @@ class MemberRemoveView(APIView):
     """DELETE /conversations/<id>/members/<user_id>/ —— 踢人（群管理员；群主不能踢自己）。"""
 
     def delete(self, request, conv_id, user_id):
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return _not_found("成员不存在")
+        user_id = peer.pk
         conv = _get_conv_or_404(conv_id)
         if conv is None:
             return _not_found("会话不存在")
@@ -851,6 +853,10 @@ class MemberRoleView(APIView):
     """PATCH /conversations/<id>/members/<user_id>/role/ —— 任命/撤销管理员。"""
 
     def patch(self, request, conv_id, user_id):
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return _not_found("成员不存在")
+        user_id = peer.pk
         conv = _get_conv_or_404(conv_id)
         if conv is None:
             return _not_found("会话不存在")
@@ -885,6 +891,10 @@ class MemberMuteView(APIView):
     """POST /conversations/<id>/members/<user_id>/mute/ —— 禁言/解除 {muted: bool}。"""
 
     def post(self, request, conv_id, user_id):
+        peer = User.resolve_identifier(user_id)
+        if peer is None:
+            return _not_found("成员不存在")
+        user_id = peer.pk
         conv = _get_conv_or_404(conv_id)
         if conv is None:
             return _not_found("会话不存在")
@@ -913,7 +923,10 @@ class GroupOwnerTransferView(APIView):
             return _not_found("会话不存在")
         if conv.type != Conversation.TYPE_GROUP:
             return _forbidden("仅群聊支持转让")
-        target_id = request.data.get("user_id")
+        target = User.resolve_identifier(request.data.get("user_id"))
+        if target is None:
+            return _not_found("目标成员不存在")
+        target_id = target.pk
         try:
             services.transfer_group_owner(conv, request.user, target_id)
         except ConversationMember.DoesNotExist:

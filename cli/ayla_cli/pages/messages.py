@@ -108,7 +108,7 @@ def _friend_row(index: int, friendship: dict[str, Any], width: int) -> str:
         if bit and bit not in bits:
             bits.append(bit)
     dot = "●" if online_flag else "○"
-    key = as_text(user.get("id")) or "?"
+    key = as_text(user.get("short_id") or user.get("id")) or "?"
     line = f"{key:>2}. {dot} {name}   {' · '.join(bits)}"
     return truncate_display(line, max(20, width))
 

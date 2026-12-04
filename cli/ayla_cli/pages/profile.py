@@ -485,7 +485,7 @@ def build_user_profile(
     status = page_status(badges)
 
     name = display_name(user, "用户")
-    user_id = as_text(user.get("id")) or "user"
+    user_id = as_text(user.get("short_id") or user.get("id")) or "user"
     username = as_text(user.get("username"))
     content_visible = bool(show_content) if show_content is not None else user.get("show_content") is not False
 

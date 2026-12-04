@@ -10,6 +10,7 @@
 Redis 中维护实时值，数据库 status 字段仅作为离线后的持久化期望（见 presence.py）。
 auto（自动）表示对外显示跟随实时在线状态；presence 实时值仍只区分 online/invisible。
 """
+import secrets
 import uuid
 
 from django.conf import settings
@@ -21,11 +22,34 @@ def _gen_uuid() -> str:
     return uuid.uuid4().hex
 
 
+# Public, human-friendly user key.  The UUID primary key stays internal because
+# every foreign key / WS frame already references it; short_id is the stable
+# unique public address used by clients.
+SHORT_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _gen_short_id() -> str:
+    # First character is always a letter, so CLI parsers can distinguish a
+    # short user id from numeric room/post ids without ambiguity.
+    first = secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ")
+    rest = "".join(secrets.choice(SHORT_ID_ALPHABET) for _ in range(7))
+    return first + rest
+
+
 class User(AbstractUser):
     """应用内用户（含爱莉的应用内身份，见 elysia_bridge 里程碑）。"""
 
     id = models.CharField(
         primary_key=True, default=_gen_uuid, max_length=32, editable=False
+    )
+    # Stable public identifier.  Never rewrite an assigned value.
+    short_id = models.CharField(
+        "短 ID",
+        max_length=8,
+        unique=True,
+        db_index=True,
+        editable=False,
+        default=_gen_short_id,
     )
     email = models.EmailField("邮箱", unique=True, null=True, blank=True)
 
@@ -66,6 +90,26 @@ class User(AbstractUser):
         verbose_name = "用户"
         verbose_name_plural = "用户"
         ordering = ["-date_joined"]
+
+    def save(self, *args, **kwargs):
+        if not self.short_id:
+            self.short_id = _gen_short_id()
+        if self._state.adding:
+            # Rare random collision: retry before insert; the DB unique
+            # constraint remains the final authority under concurrent writes.
+            for _ in range(10):
+                if not User.objects.filter(short_id=self.short_id).exists():
+                    break
+                self.short_id = _gen_short_id()
+        return super().save(*args, **kwargs)
+
+    @classmethod
+    def resolve_identifier(cls, value):
+        """Resolve a UUID primary key or public short_id to a User (or None)."""
+        text = str(value or "").strip()
+        if not text:
+            return None
+        return cls.objects.filter(models.Q(pk=text) | models.Q(short_id=text)).first()
 
     def __str__(self) -> str:
         return self.nickname or self.username
