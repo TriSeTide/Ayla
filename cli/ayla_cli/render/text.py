@@ -261,6 +261,34 @@ def _tab_hint_lines(data: dict[str, Any], width: int) -> list[str]:
     return wrap_display("切换: " + plain_action_hint(hint), width)
 
 
+def _render_action_block(
+    page: Page,
+    width: int,
+    *,
+    plain_commands: bool = False,
+    layer_hint: bool = False,
+) -> list[str]:
+    """Render the one-line layering hint plus the operation hints.
+
+    The full-screen fitter treats this block (and the status bar) as protected:
+    at 80x18 the body must be cropped before users lose the 操作 line.
+    """
+    if not page.actions:
+        return []
+    data = page.data or {}
+    lines: list[str] = []
+    if layer_hint and not _contains_layer_hint(page, data):
+        lines.extend(wrap_display(LAYER_HINT, width))
+    lines.extend(
+        _render_actions(
+            [as_text(action) for action in page.actions],
+            width,
+            plain_commands=plain_commands,
+        )
+    )
+    return lines
+
+
 def _render_chrome(
     page: Page,
     width: int,
@@ -357,13 +385,12 @@ def _render_layout(
             lines.extend(wrap_display(hint, width))
 
     if page.actions:
-        if layer_hint and not _contains_layer_hint(page, data):
-            lines.extend(wrap_display(LAYER_HINT, width))
         lines.extend(
-            _render_actions(
-                [as_text(action) for action in page.actions],
+            _render_action_block(
+                page,
                 width,
                 plain_commands=plain_commands,
+                layer_hint=layer_hint,
             )
         )
 
@@ -430,6 +457,16 @@ def render_repl_chrome(page: Page, width: int | None = None) -> list[str]:
     )
 
 
+def render_repl_action_block(page: Page, width: int | None = None) -> list[str]:
+    """The REPL action block (layering hint + operation lines)."""
+    return _render_action_block(
+        page,
+        _resolve_width(page, width),
+        plain_commands=True,
+        layer_hint=True,
+    )
+
+
 def render_repl_page(page: Page, width: int | None = None) -> str:
     """Render a Page for the human REPL.
 
@@ -452,6 +489,7 @@ __all__ = [
     "render_page",
     "render_repl_page",
     "render_repl_chrome",
+    "render_repl_action_block",
     "plain_action_hint",
     "plain_hint_line",
     "GROUP_TABS",

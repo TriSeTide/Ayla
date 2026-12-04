@@ -303,7 +303,7 @@ def build_games_hub(
         blocks.append(text_block("还没有桌游室"))
         blocks.append(text_block("输入 g create 建一个房间", indent="  "))
 
-    actions = ["g open <n>", "g create", "g members", "r", "b"]
+    actions = ["g open <n>", "g create", "r", "b"]
     footer = [
         f"共 {len(all_rooms)} 个桌游室 · 当前显示 {len(visible)} 个 · r 刷新",
         NAV_HINT,
@@ -463,11 +463,11 @@ def build_game_room(
     if not can_view:
         actions = ["b", "r"]
     elif is_owner:
-        actions = ["g members", "g kick <n>", "g transfer <n>", "g delete", "b"]
+        actions = ["g members", "g kick <n>", "g transfer <n>", "g delete", "g leave", "b"]
     elif is_member:
-        actions = ["g members", "g leave", "b"]
+        actions = ["g leave", "b"]
     else:
-        actions = ["g join", "g members", "b"]
+        actions = ["g join", "b"]
 
     footer = [
         f"成员 {len(member_list)} 人 · r 刷新",

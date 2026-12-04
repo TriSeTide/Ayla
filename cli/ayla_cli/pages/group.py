@@ -114,6 +114,29 @@ def _author_name(item: dict[str, Any]) -> str:
     return as_text(item.get("author_name")).strip() or "未知作者"
 
 
+def _group_owner_label(conv: dict[str, Any], members: list[dict[str, Any]]) -> str:
+    """Resolve the human owner name instead of showing a raw UUID."""
+    owner = conv.get("owner")
+    if isinstance(owner, dict):
+        name = user_display_name(owner, "")
+        if name:
+            return name
+    owner_id = as_text(conv.get("owner_id")).strip()
+    for member in members or []:
+        user = member.get("user") if isinstance(member, dict) else member
+        user = user if isinstance(user, dict) else {}
+        role = as_text((member or {}).get("role")) if isinstance(member, dict) else ""
+        if role == "owner" or (owner_id and as_text(user.get("id")) == owner_id):
+            name = user_display_name(user, "")
+            if name:
+                return name
+    for key in ("owner_nickname", "owner_name"):
+        name = as_text(conv.get(key)).strip()
+        if name:
+            return name
+    return owner_id or "—"
+
+
 def _meta_line(parts: Iterable[Any]) -> str:
     cleaned = [as_text(part).strip() for part in parts if as_text(part).strip()]
     return " · ".join(cleaned)
@@ -362,7 +385,7 @@ def _posts_scene(
         blocks = [text_block("群内还没有帖子"), text_block("还没有人发帖，来发第一帖吧", indent="  ")]
         footer = ["还没有帖子 · p create 发帖"]
     actions = [
-        "p open <n>", "p create", "p comment", "p mine", "b 返回",
+        "p open <n>", "p create", "p mine", "b 返回",
     ]
     return _scene_shell(
         conv, "posts", badges, width=width,
@@ -452,21 +475,26 @@ def _info_scene(
         as_text(merged.get("join_policy")), "—"
     )
     member_count = as_int(merged.get("member_count"), len(members))
+    conv_id = as_text(merged.get("id") or merged.get("conversation_id")).strip() or "—"
+    owner_label = _group_owner_label(merged, members)
     blocks: list[dict[str, Any]] = [
         text_block(f"群名：{title}"),
+        text_block(f"群 ID：{conv_id}"),
         text_block(f"群公告：{as_text(payload.get('announcement') or merged.get('announcement')).strip() or '暂无简介'}"),
         text_block(f"创建于：{_format_day(merged.get('created_at'))}"),
         text_block(f"成员：{member_count} · 子群：{len(subgroups) if subgroups else as_int(merged.get('subgroup_count'))}"),
         text_block(f"我的身份：{role} · 加入方式：{join_policy}"),
     ]
-    if merged.get("owner_id"):
-        blocks.append(text_block(f"群主：{as_text(merged.get('owner_name')) or as_text(merged.get('owner_id'))}"))
+    if owner_label:
+        blocks.append(text_block(f"群主：{owner_label}"))
     if subgroups:
         blocks.append(text_block(""))
         blocks.append(text_block("子群"))
         for index, subgroup in enumerate(subgroups, start=1):
             name = as_text(subgroup.get("name")) or "未命名子群"
-            flags = ["默认组"] if subgroup.get("is_default") else []
+            flags: list[str] = []
+            if subgroup.get("is_default") and "默认组" not in name:
+                flags.append("默认组")
             if subgroup.get("muted"):
                 flags.append("禁言")
             blocks.append(text_block(truncate_display(f"{index:>2}. {name}   {' · '.join(flags)}".rstrip(), max(20, width))))

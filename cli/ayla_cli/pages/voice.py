@@ -281,7 +281,7 @@ def build_voice_hub(
         blocks.append(text_block("还没有语音房"))
         blocks.append(text_block("输入 v create 创建第一个语音房", indent="  "))
 
-    actions = ["v open <n>", "v create", "v studio", "v members", "r", "b"]
+    actions = ["v open <n>", "v create", "v studio", "r", "b"]
     footer = [
         f"共 {len(all_rooms)} 个语音房 · 当前显示 {len(visible)} 个 · r 刷新",
         NAV_HINT,
@@ -531,6 +531,15 @@ def build_voice_room(
     member_count = _member_count(room, member_list)
     joined = bool(room.get("mine") or room.get("joined") or room.get("is_member"))
     can_view = room.get("can_view", True) is not False and room.get("forbidden") is not True
+    current_id = as_text(
+        room.get("current_user_id") or room.get("viewer_id") or room.get("me_id")
+    )
+    is_owner = bool(
+        room.get("is_owner")
+        or room.get("mine_owner")
+        or as_text(room.get("my_role")) == "owner"
+        or (current_id and current_id == as_text(room.get("owner_id")))
+    )
     channel_id = as_text(room.get("id")) or "voice"
 
     context = f"{name}   成员 {member_count} 人"
@@ -574,7 +583,7 @@ def build_voice_room(
         actions = ["v text <内容>", "v image <路径>", "v members", "v leave", "b"]
     else:
         actions = ["v rejoin", "v members", "b"]
-    if can_view and room.get("owner_id") and joined:
+    if can_view and is_owner and joined:
         actions = actions[:-1] + ["v kick <n>", "v transfer <n>", "v delete", "b"]
 
     footer = [
@@ -588,6 +597,7 @@ def build_voice_room(
         "messages": message_list,
         "member_count": member_count,
         "joined": joined,
+        "is_owner": is_owner,
         "can_view": can_view,
         "nav": VOICE_NAV,
         "header": [context],

@@ -136,7 +136,7 @@ REQUESTS = [
     {"id": 66, "kind": "invite", "conversation_title": "旧群", "inviter": {"id": "u7", "nickname": "旧友"}, "status": "rejected"},
 ]
 
-EXPECTED_GROUP_CHAT_100 = '=== screen 0 | 14:22:03 | /group/g1/chat ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <n>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 3 · 未读 2 · @我 1 · ★置顶\n子群: [默认组] ●1 | 闲聊 ●1·禁言\n────────────────────────────────────────────────────────────────────────────────────────────────────\n20:10  小鹿\n       今晚八点开黑\n20:11  阿蓝\n       @小鹿 看这个 [图片 m1]\n20:12  阿狸\n       收到\n       ↳ 回复 小鹿 20:10 · 今晚八点开黑\n20:13  阿蓝 戳了戳 小鹿\n20:14  · 小鹿 加入了群聊\n20:15  阿蓝\n       [分享·帖子] 周末的冰樱外拍\n20:16  阿蓝\n       [已撤回]\n────────────────────────────────────────────────────────────────────────────────────────────────────\n已显示最新 7 条（seq 10–16） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · reply 引用 · recall 撤回 · poke 戳一戳 · n 更早 · b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天 / 默认组'
+EXPECTED_GROUP_CHAT_100 = '=== screen 0 | 14:22:03 | /group/g1/chat ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <n>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 3 · 未读 2 · @我 1 · ★置顶\n子群: 1.[默认组] ●1 | 2.闲聊 ●1·禁言\n────────────────────────────────────────────────────────────────────────────────────────────────────\n20:10  小鹿\n       今晚八点开黑\n20:11  阿蓝\n       @小鹿 看这个 [图片 m1]\n20:12  阿狸\n       收到\n       ↳ 回复 小鹿 20:10 · 今晚八点开黑\n20:13  阿蓝 戳了戳 小鹿\n20:14  · 小鹿 加入了群聊\n20:15  阿蓝\n       [分享·帖子] 周末的冰樱外拍\n20:16  阿蓝\n       [已撤回]\n────────────────────────────────────────────────────────────────────────────────────────────────────\n已显示最新 7 条（seq 10–16） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · reply 引用 · recall 撤回 · poke 戳一戳 · n 更早 · b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天 / 默认组'
 EXPECTED_VOICE_80 = '=== screen 0 | 14:22:03 | /group/g1/voice ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <n>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────\n语音 · 群内语音房（2）\n────────────────────────────────────────────────────────────────────────────────\n选择一个房间加入，或创建新的群内语音房。\n\n1. 夜航连麦   2 人 · 房主 小鹿 · 群内\n2. 自习室 · 我在   0 人 · 房主 阿蓝 · 群内\n────────────────────────────────────────────────────────────────────────────────\n已显示 2 个语音房 · v open <n> 进入 · v create 创建\n操作: v open <n> · v create · v members · v leave · b 返回\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 语音'
 
 
@@ -195,6 +195,48 @@ def test_group_chat_message_types_and_window() -> None:
     assert "第 25 条" in windowed.text
     assert "第 6 条" in windowed.text
     assert "第 5 条" not in windowed.text
+
+
+def test_subgroup_labels_are_numbered_and_visible_on_home_and_long_chat() -> None:
+    expected = "子群: 1.[默认组] ●1 | 2.闲聊 ●1·禁言"
+    page = build_group_scene(CONV, "chat", {"messages": MESSAGES, "subgroups": SUBGROUPS}, BADGES)
+    assert expected in page.text
+
+    home = build_home([CONV], BADGES, messages=MESSAGES, subgroups=SUBGROUPS)
+    assert expected in home.text
+
+    long_messages = [
+        dict(MESSAGES[0], id=str(i), seq=i, content=f"第 {i} 条") for i in range(1, 26)
+    ]
+    long_page = build_group_chat(CONV, long_messages, SUBGROUPS, BADGES)
+    from ayla_cli.render.text import render_repl_page
+
+    rendered = render_repl_page(long_page, width=100)
+    lines = rendered.splitlines()
+    subgroup_index = next(i for i, line in enumerate(lines) if line.startswith("子群:"))
+    first_message_index = next(i for i, line in enumerate(lines) if "第 25 条" in line)
+    assert subgroup_index < first_message_index
+    assert subgroup_index < 15  # visible without scrolling on a full-screen 20-row window
+
+
+def test_group_chat_only_shows_active_subgroup_messages() -> None:
+    leaked = dict(
+        MESSAGES[0], id="299", seq=20, subgroup_id="sg2", content="这是一条闲聊消息"
+    )
+    default_page = build_group_scene(
+        CONV, "chat", {"messages": MESSAGES + [leaked], "subgroups": SUBGROUPS}, BADGES
+    )
+    assert "聊天 · 默认组" in default_page.text
+    assert "今晚八点开黑" in default_page.text
+    assert "这是一条闲聊消息" not in default_page.text
+
+    chitchat_conv = dict(CONV, active_subgroup_id="sg2", subgroup_id="sg2")
+    chitchat_page = build_group_scene(
+        chitchat_conv, "chat", {"messages": MESSAGES + [leaked], "subgroups": SUBGROUPS}, BADGES
+    )
+    assert "聊天 · 闲聊" in chitchat_page.text
+    assert "这是一条闲聊消息" in chitchat_page.text
+    assert "今晚八点开黑" not in chitchat_page.text
 
 
 def test_group_unread_matches_status_bar() -> None:
@@ -257,6 +299,10 @@ def test_scene_real_fields() -> None:
     assert "周末的冰樱外拍" in posts.text
     assert "评论 3" in posts.text
     assert "浏览 21" in posts.text
+    assert "p comment" not in posts.actions  # detail-only action must not appear on the list
+    assert "p reply" not in posts.actions
+    assert "p edit" not in posts.actions
+    assert "p delete" not in posts.actions
 
     games = build_group_scene(CONV, "games", {"rooms": GAME_ROOMS}, BADGES)
     assert "星海桌游夜" in games.text
@@ -285,6 +331,25 @@ def test_info_accepts_paginated_members_dict() -> None:
     )
     assert "小鹿" in page.text
     assert "成员列表加载失败" not in page.text
+
+
+def test_group_info_owner_id_and_subgroup_labels_and_group_row_id() -> None:
+    owner_id = "c8904a1e-7a1b-4d8c-9e0f-123456789abc"
+    conv = dict(CONV, owner_id=owner_id, owner_name="")
+    members = [
+        {"id": "m1", "role": "owner", "user": {"id": owner_id, "nickname": "赩汐", "online": True}},
+        {"id": "m2", "role": "member", "user": {"id": "u3", "nickname": "阿蓝", "online": False}},
+    ]
+    info = build_group_scene(conv, "info", {"members": members, "subgroups": SUBGROUPS}, BADGES)
+    assert "群主：赩汐" in info.text
+    assert owner_id not in info.text
+    assert "群 ID：g1" in info.text
+    assert "1. 默认组" in info.text
+    assert "默认组   默认组" not in info.text
+    assert "2. 闲聊" in info.text
+
+    listing = build_groups([conv], BADGES)
+    assert "#g1" in listing.text
 
 
 def test_messages_three_tabs_and_request_sections() -> None:

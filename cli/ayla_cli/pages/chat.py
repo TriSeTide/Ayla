@@ -277,17 +277,45 @@ def _subgroups_line(conv: dict[str, Any], subgroups: list[dict[str, Any]]) -> st
         return None
     active = _active_subgroup(conv, subgroups)
     parts: list[str] = []
-    for subgroup in subgroups:
+    for index, subgroup in enumerate(subgroups, start=1):
         name = as_text(subgroup.get("name")) or "未命名子群"
         unread = as_int(subgroup.get("unread_count"))
         dot = "●" if unread > 0 else "○"
-        label = f"{name} {dot}{unread}"
+        is_active = active is not None and as_text(subgroup.get("id")) == as_text(active.get("id"))
+        # The command is gr subgroup <n>, so every label carries its 1-based
+        # index.  Keep the active subgroup bracketed.
+        name_text = f"[{name}]" if is_active else name
+        label = f"{index}.{name_text} {dot}{unread}"
         if subgroup.get("muted"):
             label += "·禁言"
-        if active is not None and as_text(subgroup.get("id")) == as_text(active.get("id")):
-            label = f"[{name}] {dot}{unread}" + ("·禁言" if subgroup.get("muted") else "")
         parts.append(label)
     return "子群: " + " | ".join(parts)
+
+
+def _messages_for_subgroup(
+    messages: list[dict[str, Any]],
+    active: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Keep only messages that belong to the active subgroup.
+
+    Web semantics: the default subgroup also owns legacy messages with no
+    subgroup id; non-default subgroups only show exact matches.  If the payload
+    has no subgroup ids at all (legacy backend), keep everything.
+    """
+    rows = [dict(message or {}) for message in (messages or [])]
+    if active is None or not any("subgroup_id" in row for row in rows):
+        return rows
+    active_id = as_text(active.get("id"))
+    is_default = bool(active.get("is_default"))
+    visible: list[dict[str, Any]] = []
+    for row in rows:
+        subgroup_id = row.get("subgroup_id")
+        if subgroup_id is None or subgroup_id == "":
+            if is_default:
+                visible.append(row)
+        elif as_text(subgroup_id) == active_id:
+            visible.append(row)
+    return visible
 
 
 def _muted(conv: dict[str, Any], active: dict[str, Any] | None) -> bool:
@@ -327,7 +355,9 @@ def build_group_chat(
     width = max(20, int(width or config.DEFAULT_WIDTH))
     conv = dict(conv or {})
     subgroups = [dict(item or {}) for item in (subgroups or [])]
-    window = select_message_window(messages)
+    active = _active_subgroup(conv, subgroups)
+    visible_messages = _messages_for_subgroup(messages, active)
+    window = select_message_window(visible_messages)
     status = page_status(badges)
     if "post_unread" not in (badges or {}) and "post_unread_count" not in (badges or {}):
         status.post_unread = as_int(conv.get("post_unread_count"))
@@ -336,7 +366,6 @@ def build_group_chat(
 
     title = conversation_title(conv, "群聊")
     subgroup_line = _subgroups_line(conv, subgroups)
-    active = _active_subgroup(conv, subgroups)
     active_name = as_text((active or {}).get("name")) or "默认组"
     muted = _muted(conv, active)
     member = _is_member(conv)

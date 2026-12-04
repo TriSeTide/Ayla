@@ -279,6 +279,7 @@ def test_posts_hub_filters_and_dedicated_scopes() -> None:
     assert all_page.data["posts"][0]["id"] == 9
     assert all_page.data["posts"][1]["id"] == 10
     assert "p mine" in all_page.actions
+    assert not any(action.startswith(("p comment", "p reply", "p edit", "p delete")) for action in all_page.actions)
 
     hot_page = build_posts_hub([POST_A], BADGES, "hot")
     assert "[热门]" in hot_page.text
@@ -352,6 +353,7 @@ def test_post_detail_comments_and_media_markers() -> None:
     assert any(action == "p comment" or action.startswith("p comment ") for action in commands)
     assert any(action == "p reply" or action.startswith("p reply ") for action in commands)
     assert "p edit" in commands and "p delete" in commands
+    assert "p share --to <会话ID>" in commands
     assert "p del-comment" in page.text
     assert [media.ref for media in page.media] == ["m1", "m2"]
     assert [media.media_id for media in page.media] == ["media-p1", "media-c1"]
@@ -361,6 +363,16 @@ def test_post_detail_comments_and_media_markers() -> None:
     lowered = text.lower()
     assert "base64" not in lowered
     assert not re.search(r"[A-Za-z0-9+/]{120,}={0,2}", text)
+
+
+def test_post_detail_non_author_has_no_edit_delete() -> None:
+    page = build_post_detail(POST_A, COMMENTS, BADGES)
+    assert page.data["is_author"] is False
+    assert "作者：你" not in page.text
+    assert not any(action == "p edit" or action.startswith("p edit ") for action in page.actions)
+    assert not any(action == "p delete" or action.startswith("p delete ") for action in page.actions)
+    assert any(action.startswith("p comment") for action in page.actions)
+    assert any(action.startswith("p share --to") for action in page.actions)
 
 
 def test_post_detail_empty_comments() -> None:

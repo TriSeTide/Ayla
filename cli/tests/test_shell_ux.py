@@ -4,18 +4,25 @@ from __future__ import annotations
 import builtins
 import contextlib
 import io
+import os
+import re
+import subprocess
+import sys
+import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from ayla_cli.models import CommandResult, Page, StatusBar
-from ayla_cli.render.screen import HotRedraw, fit_lines
+from ayla_cli.render.screen import CLEAR, FullScreen, HotRedraw, fit_lines
 from ayla_cli.render.text import (
     GROUP_TABS,
     LAYER_HINT,
     compose_page_text,
     plain_action_hint,
     render_page,
+    render_repl_action_block,
     render_repl_chrome,
     render_repl_page,
 )
@@ -99,6 +106,283 @@ def test_explicit_tabs_override_synthetic_group_row() -> None:
     assert "群页: [聊天]  资料" in rendered
     # No duplicate synthetic row.
     assert rendered.count("群页:") == 1
+
+
+# ---------------------------------------------------------------------------
+# Piped UTF-8 commands
+# ---------------------------------------------------------------------------
+
+
+class _ReconfigurableStream:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def reconfigure(self, **kwargs) -> None:
+        self.calls.append(kwargs)
+
+
+def test_configure_stdio_forces_utf8_and_tolerates_none(monkeypatch) -> None:
+    import ayla_cli.__main__ as shell
+
+    fake_in = _ReconfigurableStream()
+    fake_out = _ReconfigurableStream()
+    fake_err = _ReconfigurableStream()
+    monkeypatch.setattr(sys, "stdin", fake_in)
+    monkeypatch.setattr(sys, "stdout", fake_out)
+    monkeypatch.setattr(sys, "stderr", fake_err)
+    shell._configure_stdio()
+    for stream in (fake_in, fake_out, fake_err):
+        assert stream.calls == [{"encoding": "utf-8", "errors": "replace"}]
+
+    monkeypatch.setattr(sys, "stdin", None)
+    shell._configure_stdio()  # must not raise on pythonw/None streams
+
+
+_PIPE_CHILD = r"""
+import sys
+from ayla_cli.models import CommandResult, Page, StatusBar
+import ayla_cli.__main__ as shell
+
+class Runtime:
+    def __init__(self):
+        self.page = Page(rev=1, route="/home", title="home", text="home",
+                         status=StatusBar(clock="14:22:03"), actions=[])
+    def read(self):
+        return self.page
+    def execute(self, command, timeout=15):
+        print("CMD:" + command, flush=True)
+        return CommandResult(ok=True, command=command, page=self.page)
+    def close(self):
+        pass
+
+class Client:
+    is_authenticated = True
+    base_url = "http://127.0.0.1:8100"
+    def close(self):
+        pass
+
+shell._build_runtime = lambda: (Runtime(), Client())
+sys.exit(shell.main(["--plain"]))
+"""
+
+
+_SCREEN_CHILD = r"""
+import sys, threading, time
+from ayla_cli.models import CommandResult, Page, StatusBar
+import ayla_cli.__main__ as shell
+
+class Runtime:
+    def __init__(self):
+        self.websocket_seen = False
+        self.listeners = []
+    def read(self):
+        text = "WS_TAG_PRESENT" if self.websocket_seen else "idle-screen"
+        return Page(rev=1, route="/home", title="home", text=text,
+                    status=StatusBar(clock="00:00:00"), actions=["b back"])
+    def execute(self, command, timeout=15):
+        print("CMD:" + command, flush=True)
+        return CommandResult(ok=True, command=command, page=self.read())
+    def add_change_listener(self, cb):
+        self.listeners.append(cb)
+        return cb
+    def remove_change_listener(self, cb):
+        pass
+    def close(self):
+        pass
+
+class Client:
+    is_authenticated = True
+    base_url = "http://127.0.0.1:8100"
+    def close(self):
+        pass
+
+runtime = Runtime()
+shell._build_runtime = lambda: (runtime, Client())
+
+def emit_ws():
+    time.sleep(0.6)
+    runtime.websocket_seen = True
+    for callback in list(runtime.listeners):
+        callback({"type": "badges"})
+
+threading.Thread(target=emit_ws, daemon=True).start()
+sys.exit(shell.main(["--screen"]))
+"""
+
+
+_TYPED_CHILD = r"""
+import os, sys
+import ayla_cli.render.screen as screen_mod
+
+_MARKER = os.environ["AYLA_TYPED_MARKER"]
+_RealHotRedraw = screen_mod.HotRedraw
+
+class HookedHotRedraw(_RealHotRedraw):
+    def __init__(self, *args, **kwargs):
+        kwargs["pending_input"] = lambda: os.path.exists(_MARKER)
+        super().__init__(*args, **kwargs)
+
+screen_mod.HotRedraw = HookedHotRedraw
+
+from ayla_cli.models import CommandResult, Page, StatusBar
+import ayla_cli.__main__ as shell
+
+class Runtime:
+    def __init__(self):
+        self.listeners = []
+    def read(self):
+        return Page(rev=1, route="/home", title="home", text="typed-screen",
+                    status=StatusBar(clock="00:00:00"), actions=["b back"])
+    def execute(self, command, timeout=15):
+        print("CMD:" + command, flush=True)
+        return CommandResult(ok=True, command=command, page=self.read())
+    def add_change_listener(self, cb):
+        self.listeners.append(cb)
+        return cb
+    def remove_change_listener(self, cb):
+        pass
+    def close(self):
+        pass
+
+class Client:
+    is_authenticated = True
+    base_url = "http://127.0.0.1:8100"
+    def close(self):
+        pass
+
+shell._build_runtime = lambda: (Runtime(), Client())
+sys.exit(shell.main(["--screen"]))
+"""
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _start_screen_child(script: str, root: Path, env: dict | None = None):
+    child_env = dict(os.environ)
+    child_env.pop("PYTHONIOENCODING", None)
+    if env:
+        child_env.update(env)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(root),
+        env=child_env,
+    )
+    chunks: list[bytes] = []
+    lock = threading.Lock()
+
+    def drain() -> None:
+        stream = proc.stdout
+        while stream is not None:
+            try:
+                data = stream.read1(4096)
+            except Exception:
+                break
+            if not data:
+                break
+            with lock:
+                chunks.append(data)
+
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+
+    def snapshot() -> str:
+        with lock:
+            raw = b"".join(chunks)
+        return _strip_ansi(raw.decode("utf-8", "replace"))
+
+    return proc, snapshot
+
+
+def _finish_screen_child(proc, snapshot, *, timeout: float = 8.0) -> str:
+    try:
+        proc.stdin.write(b"/q\n")
+        proc.stdin.flush()
+    except Exception:
+        pass
+    try:
+        proc.stdin.close()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=timeout)
+    return snapshot()
+
+
+def test_screen_subprocess_idle_receives_ws_and_clock() -> None:
+    root = Path(__file__).resolve().parents[1]
+    proc, snapshot = _start_screen_child(_SCREEN_CHILD, root)
+    try:
+        time.sleep(2.6)
+        text = snapshot()
+        assert "WS_TAG_PRESENT" in text, text[-500:]
+        stamps = set(re.findall(r"\d{2}:\d{2}:\d{2}", text))
+        assert len(stamps) >= 2, stamps
+    finally:
+        text = _finish_screen_child(proc, snapshot)
+    assert proc.returncode == 0, proc.stderr.read().decode("utf-8", "replace")
+
+
+def test_screen_subprocess_defers_after_typed_input(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    marker = tmp_path / "typed.marker"
+    proc, snapshot = _start_screen_child(
+        _TYPED_CHILD, root, {"AYLA_TYPED_MARKER": str(marker)}
+    )
+    try:
+        time.sleep(0.5)
+        assert "typed-screen" in snapshot()
+        marker.write_text("typed", encoding="utf-8")
+        proc.stdin.write(b"gr op")
+        proc.stdin.flush()
+        time.sleep(0.35)
+        frozen = snapshot()
+        frozen_len = len(frozen)
+        time.sleep(1.6)  # several 1s ticks would otherwise repaint
+        assert len(snapshot()) == frozen_len  # no CLEAR/prompt rewrite
+        assert "CMD:gr op" not in snapshot()
+        marker.unlink()
+        proc.stdin.write(b"\n")
+        proc.stdin.flush()
+        time.sleep(0.4)
+    finally:
+        text = _finish_screen_child(proc, snapshot)
+    assert "CMD:gr op" in text
+    assert proc.returncode == 0, proc.stderr.read().decode("utf-8", "replace")
+
+
+def test_piped_chinese_commands_reach_runtime_as_utf8() -> None:
+    cli_root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ)
+    # Force the problematic locale decoding on the child pipe; _configure_stdio
+    # must override it with UTF-8 or the Chinese aliases turn into mojibake.
+    env["PYTHONIOENCODING"] = "cp936"
+    payload = "m 私信\ngr tab 聊天\n/q\n".encode("utf-8")
+    proc = subprocess.run(
+        [sys.executable, "-c", _PIPE_CHILD],
+        input=payload,
+        cwd=str(cli_root),
+        env=env,
+        capture_output=True,
+        timeout=30,
+    )
+    stderr = proc.stderr.decode("utf-8", "replace")
+    assert proc.returncode == 0, stderr
+    out = proc.stdout.decode("utf-8")
+    assert "CMD:m 私信" in out, out
+    assert "CMD:gr tab 聊天" in out, out
+    # No replacement characters leaked into the command line.
+    assert "CMD:m \uFFFD" not in out
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +502,18 @@ class _RecordingScreen:
         self.pages.append(page)
 
 
+class _RecordingFullScreen(FullScreen):
+    """Real full-screen renderer that also remembers the pages it drew."""
+
+    def __init__(self, stream) -> None:
+        super().__init__(stream=stream, force=True)
+        self.drawn: list[Page] = []
+
+    def draw(self, page: Page) -> None:
+        self.drawn.append(page)
+        super().draw(page)
+
+
 class _FakeRuntime:
     def __init__(self, pages: list[Page]) -> None:
         self.pages = pages
@@ -275,6 +571,102 @@ def test_full_screen_draw_paints_home_tabs_and_switches() -> None:
     assert "── 状态" in out
 
 
+def test_short_terminal_keeps_operation_hints_80x18_and_100x18() -> None:
+    import ayla_cli.render.screen as screen_mod
+
+    page = _crowded_home_page()
+    real_size = screen_mod.shutil.get_terminal_size
+    try:
+        for columns, rows in ((80, 18), (100, 18)):
+            screen_mod.shutil.get_terminal_size = (  # type: ignore[assignment]
+                lambda fallback=(100, 30), c=columns, r=rows: (c, r)
+            )
+            buf = io.StringIO()
+            screen = screen_mod.FullScreen(stream=buf, force=True)
+            screen.draw(page)
+            out = buf.getvalue()
+            assert "提示：命令可逐级叠加" in out, (columns, rows)
+            assert "操作:" in out, (columns, rows)
+            assert "── 状态" in out, (columns, rows)
+            assert "群页:" in out, (columns, rows)
+    finally:
+        screen_mod.shutil.get_terminal_size = real_size  # type: ignore[assignment]
+
+
+def test_short_terminal_keeps_long_live_room_actions() -> None:
+    import ayla_cli.render.screen as screen_mod
+
+    page = _crowded_home_page()
+    page.actions = [
+        "l next",
+        "l prev",
+        "l viewers",
+        "l danmaku",
+        "l addresses",
+        "l edit",
+        "l stop",
+        "b 返回",
+        "? 帮助",
+    ]
+    real_size = screen_mod.shutil.get_terminal_size
+    try:
+        screen_mod.shutil.get_terminal_size = lambda fallback=(100, 30): (80, 18)  # type: ignore[assignment]
+        buf = io.StringIO()
+        screen = screen_mod.FullScreen(stream=buf, force=True)
+        screen.draw(page)
+        out = buf.getvalue()
+    finally:
+        screen_mod.shutil.get_terminal_size = real_size  # type: ignore[assignment]
+    assert "操作:" in out
+    assert "l stop" in out
+    assert "? 帮助" in out
+    assert "── 状态" in out
+
+
+def test_fit_lines_protects_action_block_from_body_crop() -> None:
+    page = _crowded_home_page()
+    lines = render_repl_page(page, width=80).splitlines()
+    chrome = render_repl_chrome(page, width=80)
+    tail = render_repl_action_block(page, width=80)
+    assert tail  # one layering hint + wrapped operation lines
+    fitted = fit_lines(
+        lines,
+        17,
+        header_count=len(chrome),
+        tail_count=len(tail),
+    )
+    joined = "\n".join(fitted)
+    assert "操作:" in joined
+    assert "提示：命令可逐级叠加" in joined
+    assert "── 状态" in joined
+    assert len(fitted) <= 17
+
+
+def test_fit_lines_auto_detects_action_block_without_tail_count() -> None:
+    """QA drives fit_lines with only header_count; hints must still survive."""
+    page = _crowded_home_page()
+    page.actions = [
+        "l next",
+        "l prev",
+        "l viewers",
+        "l danmaku",
+        "l addresses",
+        "l edit",
+        "l stop",
+        "b 返回",
+        "? 帮助",
+    ]
+    lines = render_repl_page(page, width=80).splitlines()
+    chrome_count = len(render_repl_chrome(page, width=80))
+    for budget in (10, 12, 14, 18, 20):
+        fitted = fit_lines(lines, budget, header_count=chrome_count)
+        joined = "\n".join(fitted)
+        assert any(line.startswith("操作:") for line in fitted), (budget, fitted)
+        assert "l stop" in joined, budget
+        assert "── 状态" in joined, budget
+        assert len(fitted) <= budget
+
+
 def test_full_screen_hot_redraw_coalesces_bursts() -> None:
     runtime = _FakeRuntime(
         [
@@ -300,6 +692,108 @@ def test_full_screen_hot_redraw_coalesces_bursts() -> None:
     runtime.emit()
     time.sleep(0.1)
     assert hot.draw_count == 1
+
+
+def test_hot_redraw_defers_repaint_while_user_is_typing() -> None:
+    ticks = iter(["10:00:01", "10:00:02", "10:00:03", "10:00:04"])
+    clock = lambda: next(ticks, "10:00:09")
+    runtime = _FakeRuntime(
+        [Page(rev=1, route="/home", text="P1", status=StatusBar(clock="10:00:00"))]
+    )
+    stream = io.StringIO()
+    screen = _RecordingFullScreen(stream)
+    hot = HotRedraw(
+        runtime,
+        screen,
+        interval=0.01,
+        tick_interval=0.05,
+        clock=clock,
+        pending_input=lambda: True,
+    )
+    # Simulates: the user has typed "gr op" and the line editor owns the cursor.
+    hot.set_awaiting_input(True)
+    hot.start()
+    try:
+        runtime.emit()
+        time.sleep(0.2)
+        # No clear, no partial prompt rewrite: the typed buffer is untouched.
+        assert stream.getvalue() == ""
+        assert hot.draw_count == 0
+        assert screen.drawn == []
+
+        # Enter pressed: input() returns and the deferred repaint is flushed.
+        hot.set_awaiting_input(False)
+        time.sleep(0.15)
+        assert hot.draw_count >= 1
+        assert screen.drawn
+        assert CLEAR in stream.getvalue()
+        assert screen.drawn[-1].status.clock != "10:00:00"
+    finally:
+        hot.stop()
+
+
+def test_pending_input_detection_uses_msvcrt_only_for_tty(monkeypatch) -> None:
+    import types
+
+    import ayla_cli.render.screen as screen_mod
+
+    class _TTY:
+        def isatty(self) -> bool:
+            return True
+
+        def fileno(self) -> int:
+            return 0
+
+    class _Pipe:
+        def isatty(self) -> bool:
+            return False
+
+    fake_msvcrt = types.SimpleNamespace(kbhit=lambda: True)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    monkeypatch.setattr(screen_mod.os, "name", "nt")
+
+    runtime = _FakeRuntime([_page()])
+    tty_hot = HotRedraw(runtime, _RecordingScreen(True), stdin=_TTY())
+    tty_hot.set_awaiting_input(True)
+    assert tty_hot._has_pending_input() is True
+    fake_msvcrt.kbhit = lambda: False
+    assert tty_hot._has_pending_input() is False
+
+    pipe_hot = HotRedraw(runtime, _RecordingScreen(True), stdin=_Pipe())
+    pipe_hot.set_awaiting_input(True)
+    assert pipe_hot._has_pending_input() is False  # idle pipes keep ticking
+
+    tty_hot.set_awaiting_input(False)
+    assert tty_hot._has_pending_input() is False  # only meaningful during input()
+
+
+def test_hot_redraw_keeps_ticking_at_idle_prompt() -> None:
+    ticks = iter(["10:00:01", "10:00:02", "10:00:03", "10:00:04", "10:00:05"])
+    clock = lambda: next(ticks, "10:00:09")
+    runtime = _FakeRuntime(
+        [Page(rev=1, route="/home", text="P1", status=StatusBar(clock="10:00:00"))]
+    )
+    stream = io.StringIO()
+    screen = _RecordingFullScreen(stream)
+    hot = HotRedraw(
+        runtime,
+        screen,
+        interval=0.01,
+        tick_interval=0.05,
+        clock=clock,
+        pending_input=lambda: False,  # prompt is idle: nothing typed
+    )
+    hot.set_awaiting_input(True)
+    hot.start()
+    try:
+        time.sleep(0.2)
+        # Idle prompt still repaints: clock advances and the prompt is restored.
+        assert hot.draw_count >= 2
+        assert screen.drawn[-1].status.clock != "10:00:00"
+        assert CLEAR in stream.getvalue()
+        assert stream.getvalue().endswith("> ")
+    finally:
+        hot.stop()
 
 
 def test_hot_redraw_ticks_clock_without_events() -> None:

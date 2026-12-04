@@ -139,7 +139,7 @@ VALUE_OPTIONS = {
     "to",
     "member",
 }
-FLAG_OPTIONS = {"status", "history", "clear-history", "force", "all"}
+FLAG_OPTIONS = {"status", "history", "clear-history", "force", "all", "yes"}
 
 
 def make_error(code: str, message: str) -> CommandError:

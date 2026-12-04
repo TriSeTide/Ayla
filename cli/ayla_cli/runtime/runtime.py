@@ -387,6 +387,10 @@ class Runtime:
         self._voice_ws_handle: Any = None
         self._chat_ws: Any = None
         self._known_conversations: set[str] = set()
+        self._last_seqs: dict[str, int] = {}
+        self._ws_online_seen = False
+        self._ws_initial_subscribed = False
+        self._base_ws_event = self._on_ws_event
         for stacked in self._state.stack.entries:
             stacked_data = stacked.data or {}
             if stacked_data.get("conv_id"):
@@ -402,6 +406,9 @@ class Runtime:
             from .ws_bridge import WsBridge
 
             self.ws_bridge = WsBridge.attach(self, on_change=self._on_bridge_change)
+            # Wrap the bridge handler to consume chat.subscribed/last_seq
+            # frames; the bridge itself ignores that transport control frame.
+            self._on_ws_event = self._on_ws_event_with_resume
         except Exception as exc:
             self._ws_error = str(exc)
             logger.debug("WS bridge unavailable", exc_info=True)
@@ -572,14 +579,18 @@ class Runtime:
 
     def _on_bridge_change(self, payload: dict) -> None:
         # The bridge already calls notify_change(); only react to transport
-        # transitions here (re-subscribe chat after a reconnect).
+        # transitions here (re-subscribe and resume chat after a reconnect).
         if not isinstance(payload, dict):
             return
         if payload.get("kind") == "system.connection":
             if str(payload.get("connection") or "").lower() == "online":
-                self._prime_conversations()
+                first_online = not self._ws_online_seen
+                self._ws_online_seen = True
+                self._prime_conversations(
+                    resume=(not first_online) and self._ws_initial_subscribed
+                )
 
-    def _prime_conversations(self) -> None:
+    def _prime_conversations(self, resume: bool = False) -> None:
         """Discover both group and private conversations for chat WS.
 
         Home only lists groups, so without this a private message arriving
@@ -588,14 +599,35 @@ class Runtime:
         """
         for kind in ("group", "private"):
             try:
-                self._list_conversations(kind)
+                rows = self._list_conversations(kind)
+                self._sync_bridge_conv_types(kind, rows)
             except Exception:
                 logger.debug("conversation priming failed for %s", kind, exc_info=True)
         self._subscribe_chat_ws()
+        self._ws_initial_subscribed = True
+        if resume:
+            self._resume_chat_ws()
 
-    def _track_conversation(self, conv_id: Any) -> None:
-        if conv_id is not None and str(conv_id):
-            self._known_conversations.add(str(conv_id))
+    def _sync_bridge_conv_types(self, kind: str, rows: list[dict]) -> None:
+        bridge = getattr(self, "ws_bridge", None)
+        mapping = getattr(bridge, "_conv_types", None)
+        if not isinstance(mapping, dict):
+            return
+        for row in rows or []:
+            conv_id = row.get("id") or row.get("conversation_id")
+            if conv_id is not None:
+                mapping[str(conv_id)] = "private" if kind == "private" else "group"
+
+    def _track_conversation(self, conv_id: Any, kind: str | None = None) -> None:
+        if conv_id is None or not str(conv_id):
+            return
+        cid = str(conv_id)
+        self._known_conversations.add(cid)
+        if kind:
+            bridge = getattr(self, "ws_bridge", None)
+            mapping = getattr(bridge, "_conv_types", None)
+            if isinstance(mapping, dict):
+                mapping[cid] = "private" if kind == "private" else "group"
 
     def _subscribe_chat_ws(self) -> None:
         handle = getattr(self, "_chat_ws", None)
@@ -608,6 +640,46 @@ class Runtime:
             handle.subscribe(ids)
         except Exception:
             logger.debug("chat WS subscribe failed", exc_info=True)
+
+    def _resume_chat_ws(self) -> None:
+        handle = getattr(self, "_chat_ws", None)
+        if handle is None or not hasattr(handle, "resume"):
+            return
+        for cid in sorted(self._known_conversations):
+            try:
+                handle.resume(cid, int(self._last_seqs.get(cid, 0)))
+            except Exception:
+                logger.debug("chat WS resume failed for %s", cid, exc_info=True)
+
+    def _capture_chat_state(self, event: Any) -> None:
+        if not isinstance(event, dict):
+            return
+        raw_type = str(event.get("type") or event.get("event") or event.get("kind") or "").lower()
+        data = event.get("data") if isinstance(event.get("data"), dict) else event
+        if raw_type in ("chat.subscribed", "subscribed", "chat_subscribed"):
+            cid = data.get("conversation_id") or event.get("conversation_id")
+            seq = data.get("last_seq", data.get("last_message_seq"))
+            if cid is not None and seq is not None:
+                self._last_seqs[str(cid)] = max(
+                    int(self._last_seqs.get(str(cid), 0)), int(seq)
+                )
+            return
+        if "message" in raw_type or raw_type in ("message", "message.new"):
+            message = event.get("message") if isinstance(event.get("message"), dict) else data
+            cid = message.get("conversation_id") or data.get("conversation_id")
+            seq = message.get("seq", data.get("seq"))
+            if cid is not None and seq is not None:
+                self._last_seqs[str(cid)] = max(
+                    int(self._last_seqs.get(str(cid), 0)), int(seq)
+                )
+
+    def _on_ws_event_with_resume(self, event: Any) -> None:
+        self._capture_chat_state(event)
+        bridge = getattr(self, "ws_bridge", None)
+        if bridge is not None:
+            bridge.handle_event(event)
+        elif self._base_ws_event is not None:
+            self._base_ws_event(event)
 
     def _fanout(self, payload: dict) -> None:
         with self._lock:
@@ -756,7 +828,7 @@ class Runtime:
         page.data["location"] = page_location("主页", f"群「{title}」", "聊天")
         page.actions = self._with_actions(
             page,
-            [self._group_tab_hint(conv_id), "gr 切换群", "b 返回", "? 帮助"],
+            [self._group_tab_hint(conv_id), "gr 群列表", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -776,6 +848,14 @@ class Runtime:
                 return self._group_edit(parsed)
             if sub in ("pin", "unpin"):
                 return self._group_pin(parsed, sub == "pin")
+            if sub == "policy":
+                return self._group_policy(parsed)
+            if sub == "join":
+                return self._group_join(parsed)
+            if sub == "requests":
+                return self._group_join_requests(parsed)
+            if sub in ("approve", "reject"):
+                return self._group_join_action(parsed, sub)
             if sub == "members":
                 return self._group_members(parsed)
             if sub == "subgroups":
@@ -812,7 +892,7 @@ class Runtime:
             badges=badges,
         )
         page = self._add_page_footer_hint(
-            page, "群管理: gr create <名称> · gr edit <id> · gr pin <id>"
+            page, "群管理: gr create <名称> · gr edit <id> · gr policy public|application · gr pin <id>"
         )
         return self._navigate(page)
 
@@ -831,12 +911,14 @@ class Runtime:
         if not args:
             return self._messages_private(parsed)
         sub = args[0]
-        if sub == "friends":
+        if sub in ("friends", "好友"):
             return self._messages_friends(parsed)
-        if sub == "requests":
+        if sub in ("requests", "认证", "request"):
             return self._messages_requests(parsed)
+        if sub in ("private", "私信", "chat", "私聊"):
+            return self._messages_private(parsed)
         if sub == "open":
-            return self._open_from_list(parsed, "private")
+            return self._messages_open(parsed)
         if sub == "remove":
             return self._messages_remove(parsed)
         if sub in ("accept", "reject"):
@@ -885,13 +967,8 @@ class Runtime:
             return self._open_search_result(target, parsed)
         if view == "favorites":
             return self._open_favorite(target, parsed)
-        if view in ("messages", "friends"):
-            conv = self._resolve_conversation(target, expected_kind="private")
-            page = self._build_conversation_page(conv, push=False)
-            text = parsed.options.get("text")
-            if text:
-                page = self._send_text_on_page(page, text)
-            return self._navigate(page)
+        if view in ("messages", "friends", "requests"):
+            return self._messages_open(parsed, target)
         conv = self._resolve_conversation(target)
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
@@ -1010,6 +1087,9 @@ class Runtime:
     def _with_actions(self, page: Page, extra: list[str]) -> list[str]:
         actions = list(page.actions or [])
         actions.extend(extra)
+        data = page.data or {}
+        if data.get("has_more") is False and data.get("view") != "chat":
+            actions = [a for a in actions if str(a).split(" ", 1)[0] != "n"]
         return self._slim_actions(actions)
 
     def _slim_actions(self, actions: Any) -> list[str]:
@@ -1031,8 +1111,9 @@ class Runtime:
             if text.startswith("gr open ") and ("|" in text or len(text) > 28):
                 text = "gr open <n> <tab>"
             # User-visible hints never carry long option examples; keep only
-            # the command head ("v create", "p edit", "mixed", ...).
-            if " --" in text:
+            # the command head ("v create", "p edit", "mixed", ...).  The one
+            # required confirmation flag stays executable.
+            if " --" in text and text not in ("p delete --yes", "g delete --yes"):
                 text = text.split(" --", 1)[0].strip()
             if len(text) > 32:
                 parts = text.split(" ")
@@ -1065,7 +1146,7 @@ class Runtime:
                 for item in out
                 if item not in priority
             ]
-        return out[:7]
+        return out
 
     def _strip_layer_hints(self, page: Page) -> None:
         """Remove builder-level layering hints; the REPL/help keeps exactly one."""
@@ -1222,6 +1303,17 @@ class Runtime:
                 return [dict(row) for row in rows if isinstance(row, dict)]
         return []
 
+    def _validated_open_target(self, target: Any, rows: list[dict], label: str) -> str:
+        text = str(target if target is not None else "").strip()
+        if not text:
+            raise make_error("INVALID_COMMAND", f"缺少{label} id")
+        for row in rows or []:
+            if str(row.get("id") or row.get("room_id") or row.get("post_id") or "") == text:
+                return text
+        if not text.isdigit() and not __import__("re").match(r"^[A-Za-z]+\d+$", text):
+            raise make_error("INVALID_COMMAND", f"{label} id 必须是数字")
+        return self._resolve_open_target(text, rows)
+
     def _resolve_open_target(self, target: Any, rows: list[dict]) -> str:
         """Resolve an explicit open target.
 
@@ -1312,7 +1404,7 @@ class Runtime:
         text = "群 " + "  ".join(parts) if parts else "群 0"
         if len(groups) > 6:
             text += f"  +{len(groups) - 6}"
-        return text + "   [gr 切换群]"
+        return text + "   [gr 群列表]"
 
     def _generic_page(
         self,
@@ -1368,6 +1460,56 @@ class Runtime:
     # ------------------------------------------------------------------
     # Phase 2: message center
     # ------------------------------------------------------------------
+    def _messages_open(self, parsed: ParsedCommand, target: Any = None) -> Page:
+        page = self._state.current
+        data = dict(page.data or {}) if page is not None else {}
+        view = str(data.get("view") or "")
+        if target is None:
+            if len(parsed.args) < 2:
+                raise make_error("INVALID_COMMAND", "用法：m open <n>")
+            target = parsed.args[1]
+        target = str(target)
+        index = int(target) if target.isdigit() else 0
+        if view == "friends":
+            rows = self._page_has_list(page, "friends")
+            if not rows:
+                rows = self._rows(self._call_api("list_friends"))
+            if not (1 <= index <= len(rows)):
+                raise make_error("NOT_FOUND", f"没有第 {target} 个好友")
+            row = rows[index - 1]
+            friend = row.get("user") if isinstance(row.get("user"), dict) else row
+            user_id = friend.get("id") if isinstance(friend, dict) else None
+            if user_id is not None:
+                try:
+                    return self._open_private_with_user(str(user_id), parsed)
+                except Exception:
+                    pass
+            # Fall back to the private conversation list for this index.
+            conv = self._resolve_conversation(target, expected_kind="private")
+            return self._navigate(self._build_conversation_page(conv, push=False))
+        if view == "requests":
+            rows = self._page_has_list(page, "requests")
+            if not rows:
+                rows = self._rows(self._call_api("list_requests"))
+            if 1 <= index <= len(rows):
+                row = rows[index - 1]
+                user = row.get("user") or row.get("from_user")
+                user_id = user.get("id") if isinstance(user, dict) else None
+                if user_id is not None:
+                    try:
+                        return self._open_private_with_user(str(user_id), parsed)
+                    except Exception:
+                        pass
+            # Requests tab still resolves numeric opens against private chats.
+            conv = self._resolve_conversation(target, expected_kind="private")
+            return self._navigate(self._build_conversation_page(conv, push=False))
+        conv = self._resolve_conversation(target, expected_kind="private")
+        page = self._build_conversation_page(conv, push=False)
+        text = parsed.options.get("text")
+        if text:
+            page = self._send_text_on_page(page, text)
+        return self._navigate(page)
+
     def _messages_private(self, parsed: ParsedCommand) -> Page:
         conversations = self._list_conversations("private")
         badges = self._fetch_badges()
@@ -1387,7 +1529,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["m friends", "m requests", "open <n>", "n 下一页", "b 返回", "? 帮助"],
+            ["m friends", "m requests", "n 下一页", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -1466,8 +1608,31 @@ class Runtime:
             return self._append_notice(result, "会话已移出列表")
         raise make_error("INVALID_COMMAND", "当前页面不支持删除")
 
+    def _collect_requests(self) -> list[dict]:
+        """Friend requests + group invites + join requests + leave notices."""
+        out: list[dict] = []
+        sources = (
+            ("list_requests", "friend"),
+            ("list_invites", "invite"),
+            ("list_join_requests", "join"),
+            ("list_leave_notices", "leave"),
+        )
+        for method, kind in sources:
+            if self._api(method) is None:
+                continue
+            try:
+                envelope = self._call_api(method)
+                rows = self._rows(envelope)
+            except Exception:
+                rows = []
+            for row in rows:
+                item = dict(row)
+                item.setdefault("kind", kind)
+                out.append(item)
+        return out
+
     def _messages_requests(self, parsed: ParsedCommand) -> Page:
-        requests = self._rows(self._call_api("list_requests"))
+        requests = self._collect_requests()
         badges = self._fetch_badges()
         builder = self._factory_optional("build_requests")
         if builder is not None:
@@ -1534,6 +1699,18 @@ class Runtime:
         self._call_api("action_request", kind, request_id, action)
         result = self._messages_requests(parsed)
         return self._append_notice(result, f"已{ {'accept': '同意', 'reject': '拒绝', 'read': '标记已读'}[action] }")
+
+    def _normalize_group_tab(self, value: Any) -> str:
+        text = str(value or "chat").strip().lower()
+        return {
+            "聊天": "chat",
+            "语音": "voice",
+            "直播": "live",
+            "帖子": "posts",
+            "桌游": "games",
+            "群资料": "info",
+            "群聊": "chat",
+        }.get(text, text)
 
     def _current_group_context(self) -> tuple[str, dict]:
         page = self._state.current
@@ -1635,6 +1812,89 @@ class Runtime:
         self._call_api("toggle_pin_conversation", conv_id, bool(pinned))
         result = self._cmd_groups(parse("gr"))
         return self._append_notice(result, "已置顶" if pinned else "已取消置顶")
+
+    def _group_join(self, parsed: ParsedCommand) -> Page:
+        if len(parsed.args) < 2:
+            raise make_error("INVALID_COMMAND", "用法：gr join <id> [--message 说明]")
+        conv_id = str(parsed.args[1])
+        message = parsed.options.get("message") or (parsed.args[2] if len(parsed.args) > 2 else "")
+        self._call_api("apply_to_group", conv_id, str(message or ""))
+        return self._group_info_page(conv_id, parsed, "已提交入群申请")
+
+    def _group_join_requests(self, parsed: ParsedCommand) -> Page:
+        if len(parsed.args) < 2:
+            raise make_error("INVALID_COMMAND", "用法：gr requests <id>")
+        conv_id = str(parsed.args[1])
+        rows: list[dict] = []
+        if self._api("list_join_requests") is not None:
+            try:
+                rows = self._rows(self._call_api("list_join_requests"))
+            except Exception:
+                rows = []
+        rows = [
+            dict(row)
+            for row in rows
+            if str(row.get("group_id") or row.get("conversation_id") or "") in ("", conv_id)
+        ]
+        display = []
+        for index, row in enumerate(rows, start=1):
+            user = row.get("user") if isinstance(row.get("user"), dict) else {}
+            name = user.get("nickname") or user.get("username") or row.get("user_id") or "未知用户"
+            display.append(f"{index}. {name} · {row.get('status') or 'pending'}")
+        badges = self._fetch_badges()
+        page = self._generic_page(
+            route=f"/group/{conv_id}/requests",
+            title="入群申请",
+            header=[f"群入群申请 · {len(rows)}"],
+            rows=display,
+            badges=badges,
+            actions=["gr approve <n>", "gr reject <n>", "b 返回", "? 帮助"],
+            empty="暂无入群申请",
+            data={"view": "group_requests", "group_id": conv_id, "requests": rows},
+        )
+        page = self._decorate(
+            page, route=f"/group/{conv_id}/requests", title="入群申请",
+            data={"view": "group_requests", "group_id": conv_id, "requests": rows},
+            badges=badges,
+        )
+        return self._navigate(page)
+
+    def _group_join_action(self, parsed: ParsedCommand, action: str) -> Page:
+        page = self._state.current
+        data = dict(page.data or {}) if page is not None else {}
+        if data.get("view") != "group_requests":
+            raise make_error("INVALID_COMMAND", "当前页面不是入群申请页")
+        if len(parsed.args) < 2:
+            raise make_error("INVALID_COMMAND", f"用法：gr {action} <n>")
+        rows = data.get("requests") or []
+        target = str(parsed.args[1])
+        index = int(target) if target.isdigit() else 0
+        if not (1 <= index <= len(rows)):
+            raise make_error("NOT_FOUND", f"没有第 {target} 条入群申请")
+        request_id = rows[index - 1].get("id") or rows[index - 1].get("request_id")
+        if request_id is None:
+            raise make_error("NOT_FOUND", "入群申请缺少 id")
+        self._call_api("action_request", "join", request_id, action)
+        conv_id = str(data.get("group_id") or "")
+        result = self._group_join_requests(
+            type(parsed)(raw=parsed.raw, name=parsed.name, args=["requests", conv_id])
+        )
+        return self._append_notice(result, "已同意" if action == "approve" else "已拒绝")
+
+    def _group_policy(self, parsed: ParsedCommand) -> Page:
+        args = list(parsed.args)
+        if len(args) < 2:
+            raise make_error("INVALID_COMMAND", "用法：gr policy <public|application> 或 gr policy <id> <public|application>")
+        if len(args) >= 3:
+            conv_id, _ = self._group_conv(args[1])
+            policy = str(args[2]).lower()
+        else:
+            conv_id, _ = self._current_group_context()
+            policy = str(args[1]).lower()
+        if policy not in ("public", "application"):
+            raise make_error("INVALID_COMMAND", "加入方式只能是 public|application")
+        self._call_api("patch_conversation", conv_id, {"join_policy": policy})
+        return self._group_info_page(conv_id, parsed, f"加入方式已设为 {policy}")
 
     def _group_members(self, parsed: ParsedCommand) -> Page:
         target = parsed.args[1] if len(parsed.args) > 1 else ""
@@ -1792,7 +2052,7 @@ class Runtime:
         parsed: ParsedCommand,
         conv: dict | None = None,
     ) -> Page:
-        tab = str(tab or "chat").lower()
+        tab = self._normalize_group_tab(tab)
         if tab not in self.GROUP_TABS:
             raise make_error(
                 "INVALID_COMMAND",
@@ -1847,6 +2107,20 @@ class Runtime:
             members = self._fetch_group_members(conv_id, conv)
             payload["members"] = members
             payload["subgroups"] = self._fetch_subgroups(conv_id)
+            # Enrich owner display so the info page never falls back to a raw
+            # UUID when the member row carries the nickname.
+            owner_id = conv.get("owner_id")
+            if owner_id is not None and members:
+                from ..pages.common import user_display_name
+
+                wanted = str(owner_id)
+                for member in members:
+                    user = member.get("user") if isinstance(member.get("user"), dict) else member
+                    if isinstance(user, dict) and str(user.get("id")) == wanted:
+                        conv = dict(conv)
+                        conv["owner_name"] = user_display_name(user, wanted)
+                        payload["conv"] = conv
+                        break
 
         builder = self._factory_optional("build_group_scene")
         if builder is None:
@@ -1879,7 +2153,7 @@ class Runtime:
         if tab == "info":
             page = self._add_page_footer_hint(
                 page,
-                "群管理: gr edit <id> · gr members <id> · gr subgroups <id> · gr leave · gr dissolve <id>",
+                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr leave · gr dissolve <id>",
             )
         return self._navigate(page)
 
@@ -2026,16 +2300,39 @@ class Runtime:
     ) -> Page:
         current = self._state.current
         rows = self._page_has_list(current, "rooms") if current is not None else []
-        room_id = self._resolve_open_target(target, rows)
+        room_id = self._validated_open_target(target, rows, "语音房")
         room = self._call_api("get_voice_room", room_id)
         room = dict(room) if isinstance(room, dict) else {}
         if not room:
             raise make_error("NOT_FOUND", f"语音房不存在：{room_id}")
         if force_joined:
             room.update({"joined": True, "is_member": True, "mine": True})
+        me_id = self._current_user_id()
+        if me_id:
+            room["current_user_id"] = str(me_id)
+            room["is_owner"] = str(room.get("owner_id") or "") == str(me_id)
         members = self._rows(self._call_api("list_voice_members", room_id, limit=20))
+        members = self._hydrate_member_users(members)
         messages = self._rows(self._call_api("list_voice_messages", room_id, limit=20))
         return self._build_voice_room_page(room, members, messages, parsed)
+
+    def _hydrate_member_users(self, members: list[dict]) -> list[dict]:
+        out: list[dict] = []
+        for member in members or []:
+            row = dict(member)
+            user = row.get("user") if isinstance(row.get("user"), dict) else None
+            user_id = row.get("user_id") or row.get("id")
+            if user is None and user_id is not None:
+                try:
+                    fetched = self._call_api("get_user", str(user_id))
+                    if isinstance(fetched, dict) and fetched:
+                        user = fetched
+                except Exception:
+                    user = None
+            if user is not None:
+                row["user"] = dict(user)
+            out.append(row)
+        return out
 
     def _build_voice_room_page(
         self,
@@ -2047,6 +2344,12 @@ class Runtime:
         notice: str | None = None,
     ) -> Page:
         badges = self._fetch_badges()
+        room = dict(room or {})
+        me_id = self._current_user_id()
+        if me_id:
+            room["current_user_id"] = str(me_id)
+            room["is_owner"] = str(room.get("owner_id") or "") == str(me_id)
+        members = self._hydrate_member_users(list(members or []))
         page = self._factory_make("build_voice_room", room, members, messages, badges)
         room_id = str(room.get("id") or room.get("room_id") or "")
         page = self._decorate(
@@ -2064,23 +2367,11 @@ class Runtime:
             },
             badges=badges,
         )
-        page.actions = self._with_actions(
-            page,
-            [
-                "v members",
-                "v text <内容>",
-                "v image <路径>",
-                "v leave",
-                "v rejoin",
-                "v kick <n>",
-                "v transfer <n>",
-                "b 返回",
-                "? 帮助",
-            ],
-        )
+        # Builder owns role/join-state actions; runtime only fills common hints.
+        page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
         if notice:
             page = self._append_notice(page, notice)
-        page = self._add_page_footer_hint(page, "收藏: v fav · 分享: v share")
+        page = self._add_page_footer_hint(page, "收藏: v fav · 分享: v share --to <会话id>")
         self._ensure_voice_ws(room_id)
         self._mark_page_media(page)
         return self._navigate(page)
@@ -2318,7 +2609,7 @@ class Runtime:
     def _open_live_room(self, target: Any, parsed: ParsedCommand) -> Page:
         current = self._state.current
         rows = self._page_has_list(current, "rooms") if current is not None else []
-        room_id = self._resolve_open_target(target, rows)
+        room_id = self._validated_open_target(target, rows, "直播间")
         room = dict(self._call_api("get_live_room", room_id) or {})
         if not room:
             raise make_error("NOT_FOUND", f"直播间不存在：{room_id}")
@@ -2373,7 +2664,7 @@ class Runtime:
         )
         if notice:
             page = self._append_notice(page, notice)
-        page = self._add_page_footer_hint(page, "收藏: l fav · 分享: l share")
+        page = self._add_page_footer_hint(page, "收藏: l fav · 分享: l share --to <会话id>")
         self._ensure_live_ws(room_id)
         self._mark_page_media(page)
         return self._navigate(page)
@@ -2767,7 +3058,7 @@ class Runtime:
     def _open_post(self, target: Any, parsed: ParsedCommand) -> Page:
         page = self._state.current
         rows = self._page_has_list(page, "posts") if page is not None else []
-        post_id = self._resolve_open_target(target, rows)
+        post_id = self._validated_open_target(target, rows, "帖子")
         post = dict(self._call_api("get_post", post_id) or {})
         if not post:
             raise make_error("NOT_FOUND", f"帖子不存在：{post_id}")
@@ -2788,24 +3079,23 @@ class Runtime:
                 "post": post,
                 "post_id": post_id,
                 "comments": comments,
+                "is_author": bool(post.get("is_author")),
                 "badges": dict(badges),
                 "refresh_command": f"p open {post_id}",
             },
             badges=badges,
         )
+        # Builder applies author-only edit/delete; keep comment/reply always.
+        is_author = bool(post.get("is_author") or (page.data or {}).get("is_author"))
+        extra_actions = ["p comment <内容>", "p reply <评论id> <内容>"]
+        if is_author:
+            extra_actions.extend(["p edit", "p delete --yes"])
         page.actions = self._with_actions(
-            page,
-            [
-                "p comment <内容>",
-                "p reply <评论id> <内容>",
-                "p edit",
-                "p delete",
-                "b 返回",
-                "r 刷新",
-                "? 帮助",
-            ],
+            page, extra_actions + ["b 返回", "r 刷新", "? 帮助"]
         )
-        page = self._add_page_footer_hint(page, "收藏: p fav · 分享: p share")
+        page = self._add_page_footer_hint(
+            page, "收藏: p fav · 分享: p share --to <会话id>"
+        )
         self._mark_page_media(page)
         return self._navigate(page)
 
@@ -2873,8 +3163,18 @@ class Runtime:
         result = self._posts_hub(parsed, "mine")
         return self._append_notice(result, "帖子已发布")
 
+    def _current_post(self) -> tuple[str, dict]:
+        page = self._state.current
+        data = dict(page.data or {}) if page is not None else {}
+        post = data.get("post")
+        if data.get("view") != "post" or not isinstance(post, dict):
+            raise make_error("INVALID_COMMAND", "当前页面不是帖子详情")
+        return str(data.get("post_id") or post.get("id")), post
+
     def _post_edit(self, parsed: ParsedCommand) -> Page:
-        post_id, post = self._post(parsed)
+        if len(parsed.args) > 1:
+            raise make_error("INVALID_COMMAND", "用法：p edit [--title ... --content ...]")
+        post_id, post = self._current_post()
         payload = {
             key: parsed.options[key]
             for key in ("title", "content", "body", "visibility")
@@ -2921,13 +3221,15 @@ class Runtime:
         return self._open_post(post_id, parsed)
 
     def _post_delete(self, parsed: ParsedCommand) -> Page:
-        post_id, _ = self._post(parsed)
+        post_id, _ = self._current_post()
+        if "yes" not in parsed.flags:
+            return self._append_notice(copy.deepcopy(self._state.current), "确认删除请执行 p delete --yes")
         self._call_api("delete_post", post_id)
         result = self._posts_hub(parsed, "mine")
         return self._append_notice(result, "帖子已删除")
 
     def _post_comment_delete(self, parsed: ParsedCommand) -> Page:
-        post_id, _ = self._post(parsed)
+        post_id, _ = self._current_post()
         if len(parsed.args) < 2:
             raise make_error("INVALID_COMMAND", "用法：p del-comment <n>")
         comments = self._page_has_list(self._state.current, "comments")
@@ -2950,7 +3252,7 @@ class Runtime:
         return self._open_post(post_id, parsed)
 
     def _post_comment(self, parsed: ParsedCommand, *, reply: bool) -> Page:
-        post_id, _ = self._post(parsed)
+        post_id, _ = self._current_post()
         args = list(parsed.args)
         if reply:
             if len(args) < 3 and "content" not in parsed.options:
@@ -3049,7 +3351,7 @@ class Runtime:
     ) -> Page:
         current = self._state.current
         rows = self._page_has_list(current, "rooms") if current is not None else []
-        room_id = self._resolve_open_target(target, rows)
+        room_id = self._validated_open_target(target, rows, "桌游室")
         room = dict(self._call_api("get_game", room_id) or {})
         if not room:
             raise make_error("NOT_FOUND", f"桌游室不存在：{room_id}")
@@ -3092,11 +3394,13 @@ class Runtime:
             },
             badges=badges,
         )
-        page.actions = self._with_actions(
-            page,
-            ["g members", "g leave", "g kick <n>", "g transfer <n>", "g delete", "b 返回", "? 帮助"],
-        )
-        page = self._add_page_footer_hint(page, "收藏: g fav · 分享: g share")
+        # Builder owns the role-aware action matrix (owner/member/non-member).
+        page.actions = [
+            "g delete --yes" if str(action).strip() == "g delete" else action
+            for action in (page.actions or [])
+        ]
+        page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
+        page = self._add_page_footer_hint(page, "收藏: g fav · 分享: g share --to <会话id>")
         if notice:
             page = self._append_notice(page, notice)
         return self._navigate(page)
@@ -3130,6 +3434,8 @@ class Runtime:
                 room, members, notice=f"已{'移出' if action == 'kick' else '转让'}"
             )
         if action == "delete":
+            if "yes" not in parsed.flags:
+                return self._append_notice(copy.deepcopy(self._state.current), "确认删除请执行 g delete --yes")
             self._call_api("delete_game", room_id)
             result = self._games_hub(parsed, "mine")
             return self._append_notice(result, "桌游室已删除")
@@ -3661,9 +3967,21 @@ class Runtime:
 
     def _favorite_current(self, kind: str, parsed: ParsedCommand) -> Page:
         target_id = self._current_target_id(kind)
-        self._call_api("add_favorite", kind, target_id)
+        favorite_id = None
+        if self._api("get_favorite_statuses") is not None:
+            try:
+                status = self._call_api("get_favorite_statuses", kind, [target_id]) or {}
+                favorite_id = (status.get("statuses") or {}).get(str(target_id))
+            except Exception:
+                favorite_id = None
+        if favorite_id:
+            self._call_api("remove_favorite", favorite_id)
+            notice = "已取消收藏"
+        else:
+            self._call_api("add_favorite", kind, target_id)
+            notice = "已收藏"
         page = copy.deepcopy(self._state.current)
-        return self._append_notice(page, "已加入收藏")
+        return self._append_notice(page, notice)
 
     def _favorite_add(self, parsed: ParsedCommand) -> Page:
         args = list(parsed.args)
@@ -3749,8 +4067,9 @@ class Runtime:
     def _share_current(self, kind: str, parsed: ParsedCommand) -> Page:
         target_id = self._current_target_id(kind)
         to = parsed.options.get("to")
+        prefix = {"post": "p", "voice": "v", "live": "l", "game": "g"}.get(kind, kind)
         if not to:
-            raise make_error("INVALID_COMMAND", f"用法：{kind} share --to <会话>")
+            raise make_error("INVALID_COMMAND", f"用法：{prefix} share --to <会话>")
         return self._share_to(kind, target_id, str(to), parsed)
 
     def _favorites_hub(self, parsed: ParsedCommand, type_filter: str) -> Page:
@@ -3843,14 +4162,24 @@ class Runtime:
         conv_id = str(conv.get("id") or conv.get("conversation_id") or "")
         if not conv_id:
             raise make_error("NOT_FOUND", "会话缺少 id")
-        messages = self._fetch_messages(conv_id, PAGE_HISTORY_LIMIT, None)
         subgroups = self._fetch_subgroups(conv_id) if conv_type == "group" else []
+        subgroup_id = None
+        if conv_type == "group":
+            subgroup_id = conv.get("active_subgroup_id") or conv.get("subgroup_id")
+            if subgroup_id is None:
+                default = next(
+                    (row for row in subgroups if row.get("is_default")),
+                    subgroups[0] if subgroups else None,
+                )
+                if default is not None:
+                    subgroup_id = default.get("id")
+        messages = self._fetch_messages(conv_id, PAGE_HISTORY_LIMIT, subgroup_id)
         return self._compose_chat(
             conv=conv,
             messages=messages,
             subgroups=subgroups,
             conv_type=conv_type,
-            subgroup_id=None,
+            subgroup_id=subgroup_id,
             window_limit=PAGE_HISTORY_LIMIT,
             push=push,
         )
@@ -3912,7 +4241,7 @@ class Runtime:
         badges: dict,
     ) -> Page:
         conv_id = str(conv.get("id") or conv.get("conversation_id") or "")
-        self._track_conversation(conv_id)
+        self._track_conversation(conv_id, conv_type)
         self._subscribe_chat_ws()
         if conv_type == "group":
             builder = self._factory_optional("build_group_scene")
@@ -3969,6 +4298,31 @@ class Runtime:
         if conv_type == "group":
             page.actions = self._with_actions(page, [self._group_tab_hint(conv_id)])
             page = self._add_group_hints(page)
+        page = self._annotate_message_seqs(page, messages)
+        return page
+
+    def _annotate_message_seqs(self, page: Page, messages: list[dict]) -> Page:
+        blocks = (page.data or {}).get("_blocks")
+        if not isinstance(blocks, list):
+            return page
+        msg_blocks = [block for block in blocks if isinstance(block, dict) and block.get("kind") == "message"]
+        ordered = [m for m in self._sort_messages(messages) if m.get("seq") is not None]
+        for block, message in zip(msg_blocks[-len(ordered):], ordered):
+            seq = message.get("seq")
+            if seq is None:
+                continue
+            block["seq"] = seq
+            sender = str(block.get("sender") or "")
+            if not sender.startswith("#"):
+                block["sender"] = f"#{seq} {sender}".strip()
+        try:
+            from ..render.text import compose_page_text
+
+            page.text = compose_page_text(
+                page, width=int((page.data or {}).get("_width") or self.width)
+            )
+        except Exception:
+            pass
         return page
 
     def _reload_page(self, page: Page) -> Page:
@@ -4003,7 +4357,7 @@ class Runtime:
     def _cmd_mixed(self, parsed: ParsedCommand) -> Page:
         page = self._require_chat_page()
         if not parsed.images:
-            raise make_error("INVALID_COMMAND", "用法：/mixed <文本> --image <path>")
+            raise make_error("INVALID_COMMAND", "用法：mixed <文本> --image <路径>")
         if len(parsed.images) > MAX_PAGE_IMAGES:
             raise make_error("INVALID_COMMAND", f"一次最多 {MAX_PAGE_IMAGES} 张图片")
         text = parsed.text_content.strip()
@@ -4030,7 +4384,7 @@ class Runtime:
     def _cmd_reply(self, parsed: ParsedCommand) -> Page:
         page = self._require_chat_page()
         if len(parsed.args) < 2 and "text" not in parsed.options:
-            raise make_error("INVALID_COMMAND", "用法：/reply <seq> <内容>")
+            raise make_error("INVALID_COMMAND", "用法：reply <seq> <内容>")
         seq_token = parsed.args[0]
         content = parsed.options.get("text") or " ".join(parsed.args[1:])
         content = content.strip()
@@ -4049,7 +4403,7 @@ class Runtime:
     def _cmd_recall(self, parsed: ParsedCommand) -> Page:
         page = self._require_chat_page()
         if not parsed.args:
-            raise make_error("INVALID_COMMAND", "用法：/recall <seq>")
+            raise make_error("INVALID_COMMAND", "用法：recall <seq>")
         message = self._find_message(page, parsed.args[0])
         conv_id = str((page.data or {}).get("conv_id"))
         self.client.recall_message(conv_id, self._message_id(message))
@@ -4059,8 +4413,15 @@ class Runtime:
         page = self._require_chat_page()
         target = parsed.text_content.strip()
         if not target:
-            raise make_error("INVALID_COMMAND", "用法：/poke <user>")
+            raise make_error("INVALID_COMMAND", "用法：poke <用户>")
         user_id = self._resolve_member(page, target)
+        if not user_id:
+            conv_id = str((page.data or {}).get("conv_id") or "")
+            try:
+                members = self._rows(self._call_api("list_conversation_members", conv_id, limit=50))
+            except Exception:
+                members = []
+            user_id = self._find_member_id(members, target)
         if not user_id:
             raise make_error("NOT_FOUND", f"会话成员不存在：{target}")
         payload = {
@@ -4457,7 +4818,9 @@ class Runtime:
             return []
         rows = [dict(row) for row in result if isinstance(row, dict)]
         for row in rows:
-            self._track_conversation(row.get("id") or row.get("conversation_id"))
+            self._track_conversation(
+                row.get("id") or row.get("conversation_id"), kind
+            )
         self._subscribe_chat_ws()
         return rows
 
@@ -4484,7 +4847,12 @@ class Runtime:
             messages = [dict(m) for m in (result or []) if isinstance(m, dict)]
         if extra:
             messages = self._merge_messages(messages, [m for m in extra if isinstance(m, dict)])
-        return self._sort_messages(messages)
+        messages = self._sort_messages(messages)
+        seqs = [int(m.get("seq")) for m in messages if str(m.get("seq") or "").isdigit()]
+        if seqs:
+            cid = str(conv_id)
+            self._last_seqs[cid] = max(self._last_seqs.get(cid, 0), max(seqs))
+        return messages
 
     def _fetch_subgroups(self, conv_id: str) -> list[dict]:
         getter = getattr(self.client, "list_subgroups", None)
@@ -4567,6 +4935,25 @@ class Runtime:
         if 1 <= seq <= len(messages):
             return messages[seq - 1]
         raise make_error("NOT_FOUND", f"消息不存在：{seq_token}")
+
+    def _find_member_id(self, members: list[dict], target: str) -> str | None:
+        text = str(target or "").strip()
+        if text.isdigit():
+            return text
+        for member in members:
+            user = member.get("user") if isinstance(member, dict) else member
+            user = user if isinstance(user, dict) else member
+            if not isinstance(user, dict):
+                continue
+            uid = user.get("id")
+            names = {
+                str(uid or ""),
+                str(user.get("username") or ""),
+                str(user.get("nickname") or ""),
+            }
+            if text in names and uid is not None:
+                return str(uid)
+        return None
 
     def _resolve_member(self, page: Page, target: str) -> str | None:
         conv = (page.data or {}).get("conv") or {}

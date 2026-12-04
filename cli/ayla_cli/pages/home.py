@@ -56,7 +56,9 @@ def _group_row(index: int, group: dict[str, Any], width: int) -> str:
     meta += ")"
 
     preview, time_text, sender = _last_preview(group)
-    prefix = f"{index:>2}. {pin}{dot} "
+    conv_id = as_text(group.get("id") or group.get("conversation_id")).strip()
+    id_token = f"#{conv_id} " if conv_id else ""
+    prefix = f"{index:>2}. {id_token}{pin}{dot} "
     fixed = f"  {meta}  {time_text}  "
     title_budget = max(6, min(18, width - display_width(prefix) - display_width(fixed) - 16))
     title_text = truncate_display(title, title_budget)

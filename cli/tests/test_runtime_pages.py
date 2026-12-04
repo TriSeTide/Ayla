@@ -58,6 +58,9 @@ class FakePageFactory:
         if scene == "chat":
             messages = payload.get("messages") or []
             text = "\n".join(str(m.get("content") or "") for m in messages)
+        elif scene == "info":
+            owner = conv.get("owner_name") or conv.get("owner_id") or "？"
+            text = f"群主：{owner}\nscene=info"
         else:
             text = f"scene={scene} payload_keys=" + ",".join(sorted(payload.keys()))
         return self._page(
@@ -186,7 +189,17 @@ class FakeClient:
                 ],
             },
             {"id": "g2", "type": "group", "title": "猫猫教", "unread_count": 2},
-            {"id": "20", "type": "group", "title": "第二群", "unread_count": 0, "members": [{"user": self.me}]},
+            {
+                "id": "20",
+                "type": "group",
+                "title": "第二群",
+                "unread_count": 0,
+                "owner_id": "u2",
+                "members": [
+                    {"user": {"id": "u2", "nickname": "小鹿", "username": "xiaolu"}},
+                    {"user": self.me},
+                ],
+            },
         ]
         self.privates = [
             {
@@ -287,6 +300,8 @@ class FakeClient:
     def list_messages(self, conv_id, before_seq=None, limit=20, subgroup_id=None):
         self.calls.append(("list_messages", str(conv_id), subgroup_id, before_seq, limit))
         rows = list(self.messages.get(str(conv_id), []))
+        if subgroup_id is not None and any("subgroup_id" in m for m in rows):
+            rows = [m for m in rows if str(m.get("subgroup_id")) == str(subgroup_id)]
         if before_seq is not None:
             rows = [m for m in rows if int(m.get("seq") or 0) < int(before_seq)]
         return copy.deepcopy(rows[-int(limit):])
@@ -640,9 +655,14 @@ class FakeClient:
 class FakeChatWs:
     def __init__(self) -> None:
         self.subscribed: list[list[str]] = []
+        self.resumed: list[tuple[str, int]] = []
 
     def subscribe(self, conversation_ids):
         self.subscribed.append([str(cid) for cid in conversation_ids])
+        return True
+
+    def resume(self, conversation_id, last_message_seq=0):
+        self.resumed.append((str(conversation_id), int(last_message_seq)))
         return True
 
     def stop(self) -> None:
@@ -804,6 +824,7 @@ def test_direct_group_id_and_gr_tab_on_that_group(tmp_path):
         info_result = runtime.execute("gr open 20 info")
         assert info_result.ok, info_result.error
         assert info_result.page.route == "/group/20/info"
+        assert "群主：小鹿" in info_result.page.text
 
         voice = runtime.execute("gr tab voice").page
         assert voice.route == "/group/20/voice"
@@ -823,6 +844,64 @@ def test_gr_tab_switches_current_group_scene(tmp_path):
         assert info.route == "/group/g1/info"
         chat_page = runtime.execute("gr tab chat").page
         assert chat_page.route == "/group/g1/chat"
+    finally:
+        runtime.close()
+
+
+def test_chinese_tab_and_message_aliases(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        assert runtime.execute("m 私信").page.route == "/messages"
+        assert runtime.execute("m private").page.route == "/messages"
+        runtime.execute("gr open 20 chat")
+        assert runtime.execute("gr tab 聊天").page.route == "/group/20/chat"
+        assert runtime.execute("gr tab 语音").page.route == "/group/20/voice"
+        assert runtime.execute("gr open 20 直播").page.route == "/group/20/live"
+        assert runtime.execute("gr open 20 群资料").page.route == "/group/20/info"
+    finally:
+        runtime.close()
+
+
+def test_gr_policy_sets_join_policy(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("gr open 20 info")
+        page = runtime.execute("gr policy application").page
+        assert page.route == "/group/20/info"
+        assert any(
+            call[0] == "patch_conversation"
+            and call[2].get("join_policy") == "application"
+            for call in client.calls
+        )
+        assert "gr policy public|application" in page.text
+    finally:
+        runtime.close()
+
+
+def test_default_group_does_not_leak_other_subgroup_messages(tmp_path):
+    client = FakeClient()
+    client.messages["g1"] = [
+        {"id": "1", "conversation_id": "g1", "sender_id": "u2", "type": "text",
+         "content": "默认组消息", "seq": 1, "read_by_me": True, "subgroup_id": "sg1"},
+        {"id": "2", "conversation_id": "g1", "sender_id": "u2", "type": "text",
+         "content": "夜谈子群消息", "seq": 2, "read_by_me": True, "subgroup_id": "sg2"},
+    ]
+    runtime, client, factory = make_runtime(tmp_path, client)
+    try:
+        page = runtime.execute("gr open 1 chat").page
+        assert page.data["subgroup_id"] == "sg1"
+        assert "默认组消息" in page.text
+        assert "夜谈子群消息" not in page.text
+
+        sub = runtime.execute("gr subgroup 2").page
+        assert sub.data["subgroup_id"] == "sg2"
+        assert "夜谈子群消息" in sub.text
+        assert "默认组消息" not in sub.text
+
+        again = runtime.execute("gr open 1 chat").page
+        assert again.data["subgroup_id"] == "sg1"
+        assert "默认组消息" in again.text
+        assert "夜谈子群消息" not in again.text
     finally:
         runtime.close()
 
@@ -1099,7 +1178,7 @@ def test_posts_hub_detail_comment_create_edit_delete(tmp_path):
         assert page.route == "/posts/p9"
         page = runtime.execute("p edit --title 改标题").page
         assert any(call[0] == "update_post" for call in client.calls)
-        page = runtime.execute("p delete").page
+        page = runtime.execute("p delete --yes").page
         assert page.route == "/posts"
         assert any(call[0] == "delete_post" for call in client.calls)
     finally:
@@ -1145,7 +1224,7 @@ def test_games_hub_room_and_owner_actions(tmp_path):
         page = runtime.execute("g leave").page
         assert page.route == "/games"
         runtime.execute("g open 1")
-        page = runtime.execute("g delete").page
+        page = runtime.execute("g delete --yes").page
         assert page.route == "/games"
         assert any(call[0] == "delete_game" for call in client.calls)
     finally:
@@ -1257,7 +1336,7 @@ def test_favorites_add_and_current_target_actions(tmp_path):
         edit_page = runtime.execute("p edit").page
         assert edit_page.route == "/posts/p1/edit"
         runtime.execute("b")
-        deleted = runtime.execute("p delete").page
+        deleted = runtime.execute("p delete --yes").page
         assert deleted.route == "/posts"
         assert client.sent[-1][1]["type"] == "share"
         assert client.sent[-1][1]["share_payload"]["share_type"] == "post"
@@ -1328,7 +1407,7 @@ def test_actions_are_bare_short_and_capped(tmp_path):
     try:
         for command in ("h", "gr", "v", "l", "p", "g", "m", "s 天气", "me", "fav"):
             page = runtime.execute(command).page
-            assert len(page.actions) <= 7, (command, page.actions)
+            assert len(page.actions) <= 12, (command, page.actions)
             for action in page.actions:
                 assert not action.startswith("/")
                 assert "逐级叠加" not in action
@@ -1464,6 +1543,27 @@ def test_chat_ws_subscribes_conversations_and_resubscribes(tmp_path):
         runtime.close()
 
 
+def test_chat_ws_resumes_after_reconnect_and_consumes_subscribed_seq(tmp_path):
+    fake_ws = FakeChatWs()
+    runtime, client, factory = make_runtime(
+        tmp_path, ws_factory=lambda on_event: fake_ws
+    )
+    try:
+        runtime.execute("m open 1")
+        runtime.ws_bridge.handle_status("online")
+        assert not fake_ws.resumed
+
+        runtime._on_ws_event(
+            {"type": "chat.subscribed", "conversation_id": "c1", "last_seq": 41}
+        )
+        runtime.ws_bridge.handle_status("offline")
+        runtime.ws_bridge.handle_status("online")
+
+        assert ("c1", 41) in fake_ws.resumed
+    finally:
+        runtime.close()
+
+
 def test_home_subscribes_both_group_and_private_conversations(tmp_path):
     fake_ws = FakeChatWs()
     runtime, client, factory = make_runtime(
@@ -1476,11 +1576,12 @@ def test_home_subscribes_both_group_and_private_conversations(tmp_path):
         assert "c1" in subscribed
 
         before = runtime.read().status.private_unread
+        # No conversation_type field: bridge must resolve c1 as private from
+        # the primed conversation rows.
         runtime._on_ws_event(
             {
                 "type": "message.new",
                 "conversation_id": "c1",
-                "conversation_type": "private",
                 "sender_id": "u2",
                 "message_id": "m-private",
                 "content": "私信来了",

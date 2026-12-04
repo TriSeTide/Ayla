@@ -291,6 +291,42 @@ def test_voice_room_members_messages_and_actions() -> None:
     _assert_fits(page, 80)
 
 
+def test_voice_member_labels_resolve_owner_and_injected_users() -> None:
+    owner_id = "5c37ac9e-1111-2222-3333-444455556666"
+    room = {
+        "id": "v-join",
+        "name": "CLI-E2E-VoiceJoin",
+        "owner_id": owner_id,
+        "owner_nickname": "爱莉希雅",
+        "member_count": 3,
+        "mine": True,
+        "visibility": "public",
+        "member_names": {"u2": "小鹿"},
+        "members": [{"user_id": "u3", "user": {"nickname": "阿蓝"}}],
+    }
+    members = [
+        {"user_id": owner_id},
+        {"user_id": "u2"},
+        {"user_id": "u3"},
+    ]
+    messages = [
+        {
+            "sender": {"user_id": owner_id},
+            "content": "大家好",
+            "created_at": "2026-12-04T20:00:00+08:00",
+        }
+    ]
+    page = build_voice_room(room, members, messages, BADGES)
+    text = page.text
+    assert "爱莉希雅" in text
+    assert "5c37ac" not in text
+    assert "爱莉希雅 [房主]" in text
+    assert "小鹿" in text
+    assert "阿蓝" in text
+    assert "大家好" in text
+    _assert_fits(page, 80)
+    _assert_fits(page, 100)
+
 def test_voice_room_empty_not_joined_and_permission() -> None:
     not_joined = build_voice_room(
         {"id": "v9", "name": "空房", "owner_id": "u1"}, [], [], BADGES
@@ -638,6 +674,88 @@ def test_game_creator_is_joined_even_with_empty_members() -> None:
     assert "成员 1 人" in bare_owner.text
     assert "房主" in bare_owner.text
     assert bare_owner.data["is_member"] is True
+
+def test_action_sets_are_role_and_context_aware() -> None:
+    voice_room = {
+        "id": "v1",
+        "name": "深夜电台",
+        "owner_id": "u1",
+        "owner_nickname": "小鹿",
+        "member_count": 2,
+        "mine": True,
+        "visibility": "public",
+    }
+    voice_members = [
+        {"user_id": "u1", "user": {"id": "u1", "nickname": "小鹿"}},
+        {"user_id": "u2", "user": {"id": "u2", "nickname": "阿蓝"}},
+    ]
+
+    non_owner = build_voice_room(voice_room, voice_members, [], BADGES)
+    assert "v leave" in non_owner.actions
+    for action in ("v kick <n>", "v transfer <n>", "v delete"):
+        assert action not in non_owner.actions, action
+
+    owner = build_voice_room(dict(voice_room, is_owner=True), voice_members, [], BADGES)
+    for action in ("v kick <n>", "v transfer <n>", "v delete"):
+        assert action in owner.actions, action
+
+    owner_by_id = build_voice_room(
+        dict(voice_room, current_user_id="u1"), voice_members, [], BADGES
+    )
+    assert "v delete" in owner_by_id.actions
+
+    non_owner_by_id = build_voice_room(
+        dict(voice_room, current_user_id="u2"), voice_members, [], BADGES
+    )
+    assert "v delete" not in non_owner_by_id.actions
+
+    not_joined = build_voice_room(dict(voice_room, mine=False), voice_members, [], BADGES)
+    assert "v rejoin" in not_joined.actions
+    assert "v leave" not in not_joined.actions
+    assert "v delete" not in not_joined.actions
+
+    voice_hub = build_voice_hub(VOICE_ROOMS, BADGES)
+    assert "v members" not in voice_hub.actions
+
+    live_hub = build_live_hub(LIVE_ROOMS, BADGES)
+    for action in (
+        "l status",
+        "l viewers",
+        "l danmaku",
+        "l start",
+        "l stop",
+        "l edit",
+        "l delete",
+        "l addresses",
+        "l next",
+        "l prev",
+    ):
+        assert all(not item.startswith(action) for item in live_hub.actions), action
+
+    games_hub = build_games_hub(GAME_ROOMS, BADGES)
+    assert "g members" not in games_hub.actions
+
+    owner_room = build_game_room(
+        dict(GAME_ROOMS[0], is_owner=True, is_member=True), GAME_MEMBERS, BADGES
+    )
+    for action in ("g members", "g kick <n>", "g transfer <n>", "g delete", "g leave"):
+        assert action in owner_room.actions, action
+    assert "g join" not in owner_room.actions
+
+    member_room = build_game_room(
+        dict(GAME_ROOMS[2], is_owner=False, is_member=True), [], BADGES
+    )
+    assert "g leave" in member_room.actions
+    assert "g join" not in member_room.actions
+    for action in ("g members", "g kick <n>", "g transfer <n>", "g delete"):
+        assert action not in member_room.actions, action
+
+    outsider_room = build_game_room(
+        dict(GAME_ROOMS[1], is_owner=False, is_member=False), [], BADGES
+    )
+    assert "g join" in outsider_room.actions
+    for action in ("g members", "g leave", "g kick <n>", "g transfer <n>", "g delete"):
+        assert action not in outsider_room.actions, action
 
 def test_all_hub_pages_fit_width_and_use_bare_actions() -> None:
     voice_hub = build_voice_hub(VOICE_ROOMS, BADGES)

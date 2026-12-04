@@ -20,6 +20,27 @@ from .config import DEFAULT_WIDTH, SESSION_PATH, get_base_url, set_base_url
 from .errors import AylaCliError
 
 
+def _configure_stdio() -> None:
+    """Force UTF-8 on stdio so piped Chinese commands decode correctly.
+
+    Windows pipes default to the ANSI code page when PYTHONIOENCODING/unflagged
+    UTF-8 mode is absent, which turns `m 私信` into mojibake before the command
+    parser ever sees it.  `errors="replace"` keeps a malformed byte from
+    crashing the REPL.  Streams may be None (pythonw) or lack reconfigure in
+    tests; every case is skipped safely.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def _build_runtime():
     from .api.client import AylaClient
     from .runtime.runtime import Runtime
@@ -309,12 +330,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    # Keep pipes/logs UTF-8 on Windows.
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    # Keep pipes/logs (and piped commands) UTF-8 on Windows.
+    _configure_stdio()
 
     args = build_parser().parse_args(argv)
     if args.cmd == "mcp":

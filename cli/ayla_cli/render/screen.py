@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any, Callable, TextIO
 
 from ..models import Page
-from .text import render_repl_chrome, render_repl_page
+from .text import render_repl_action_block, render_repl_chrome, render_repl_page
 
 ENTER_ALT = "\x1b[?1049h"
 LEAVE_ALT = "\x1b[?1049l"
@@ -78,6 +78,27 @@ def enable_windows_ansi(stream: TextIO) -> bool:
         return False
 
 
+def _detect_action_tail(lines: list[str], status_idx: int, header_count: int) -> int:
+    """Count the `操作:` block (plus its layering hint) at the bottom.
+
+    Callers that only know the header height still get operation-hint
+    protection: the action block is the last region before the status bar.
+    """
+    op_idx = None
+    for index in range(status_idx - 1, max(0, header_count) - 1, -1):
+        if lines[index].startswith("操作:"):
+            op_idx = index
+            break
+    if op_idx is None:
+        return 0
+    start = op_idx
+    previous = op_idx - 1
+    while previous >= header_count and "逐级叠加" in lines[previous]:
+        start = previous
+        previous -= 1
+    return status_idx - start
+
+
 def _first_separator_index(lines: list[str], status_idx: int) -> int | None:
     for index, line in enumerate(lines[:status_idx]):
         stripped = line.strip()
@@ -91,16 +112,21 @@ def fit_lines(
     max_lines: int,
     *,
     header_count: int | None = None,
+    tail_count: int | None = None,
 ) -> list[str]:
     """Crop a rendered page to the terminal height.
 
-    All chrome above the body (screen header, nav, home's 群切换/子群切换/群页切换,
-    subheader and the 群页 tab strip) is kept; only the body is cropped.  The
-    status block is always kept at the bottom.
+    Protected regions, in priority order:
+    1. the status block at the bottom;
+    2. the action block (layer hint + `操作:` lines, `tail_count`);
+    3. all chrome above the body (screen header, nav, home's 群切换/子群切换/
+       群页切换, subheader, tab strip).
+    Only the body (and footer) is sacrificed, so 80x18 still shows the
+    operation hints instead of cropping them away.
 
-    `header_count` is supplied by the full-screen renderer from
-    `render_repl_chrome(.);` without it, the fallback keeps every line before the
-    first separator (the Phase-1 behaviour that never hid home headers).
+    `header_count` / `tail_count` are supplied by the full-screen renderer from
+    `render_repl_chrome()` / `render_repl_action_block()`.  Without them the
+    fallback keeps every line before the first separator.
     """
     max_lines = max(1, int(max_lines))
     if len(lines) <= max_lines:
@@ -123,25 +149,39 @@ def fit_lines(
     status_count = min(len(status), max(2, max_lines // 3))
     status = status[-status_count:]
 
+    if tail_count is None:
+        tail_count = _detect_action_tail(lines, status_idx, header_count)
+    tail_count = max(0, int(tail_count))
+    tail_count = min(tail_count, max(0, status_idx - header_count))
+    tail = lines[status_idx - tail_count : status_idx]
+
+    # Ultra-short terminal: status + full action block cannot both fit.
+    # Keep status and the bottom-most action lines (the operations proper).
+    if len(status) + len(tail) >= max_lines:
+        keep_tail = max(0, max_lines - len(status))
+        tail = tail[-keep_tail:] if keep_tail else []
+        header_budget = max_lines - len(status) - len(tail)
+        header = lines[:1] if header_budget >= 1 else []
+        return (header + tail + status)[-max_lines:]
+
     header = list(lines[:header_count])
-    header_budget = max(1, max_lines - len(status) - 1)
+    header_budget = max_lines - len(status) - len(tail)
     if len(header) > header_budget:
-        # Very short terminal: keep the top context line plus the bottom of
-        # the chrome (which contains the tab strip) instead of losing tabs.
+        # Keep the top context line plus the bottom of the chrome (tabs).
         if header_budget <= 1:
             header = header[:1]
         else:
             header = header[:1] + header[-(header_budget - 1):]
-        return (header + status)[:max_lines]
 
-    body = lines[header_count:status_idx]
+    body = lines[header_count : status_idx - tail_count]
     out = list(header)
-    available = max_lines - len(header) - len(status)
+    available = max_lines - len(header) - len(tail) - len(status)
     if body and available >= 1:
         out.append("…")
         body_count = available - 1
         if body_count > 0:
             out.extend(body[-body_count:])
+    out.extend(tail)
     out.extend(status)
     return out[:max_lines]
 
@@ -193,7 +233,13 @@ class FullScreen:
             width = max(20, int(columns))
             lines = render_repl_page(page, width=width).splitlines() or [""]
             chrome_count = len(render_repl_chrome(page, width=width))
-            lines = fit_lines(lines, max(1, int(rows) - 1), header_count=chrome_count)
+            tail_count = len(render_repl_action_block(page, width=width))
+            lines = fit_lines(
+                lines,
+                max(1, int(rows) - 1),
+                header_count=chrome_count,
+                tail_count=tail_count,
+            )
             self.stream.write(CLEAR + "\n".join(lines) + "\n" + SHOW_CURSOR)
             self.stream.flush()
 
@@ -212,6 +258,13 @@ class HotRedraw:
     A `tick_interval` (default 1s) repaints the current page even when no WS
     event arrives, so the status-bar clock advances while the user sits at the
     prompt.  Line/pipe mode is still inert.
+
+    While the REPL is blocked on `input()` the worker may still repaint *unless*
+    the user has actually typed characters into the line buffer: a repaint would
+    erase them.  Pending input is detected with `msvcrt.kbhit()` on a Windows
+    console and `select` on a POSIX tty (or an injected `pending_input` hook for
+    tests/pipes).  Idle ticks and WS events therefore keep the clock and badges
+    live at the prompt; typed lines are deferred and flushed on Enter.
     """
 
     def __init__(
@@ -224,6 +277,8 @@ class HotRedraw:
         read_page: Callable[[], Page] | None = None,
         prompt: str | None = "> ",
         clock: Callable[[], str] | None = None,
+        pending_input: Callable[[], bool] | None = None,
+        stdin: Any = None,
     ):
         self.runtime = runtime
         self.screen = screen
@@ -232,9 +287,12 @@ class HotRedraw:
         self._clock = clock or _default_clock
         self._read_page = read_page or getattr(runtime, "read", None)
         self._prompt = prompt
+        self._pending_input = pending_input
+        self._stdin = stdin if stdin is not None else sys.stdin
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._awaiting = threading.Event()
+        self._dirty = threading.Event()
         self._thread: threading.Thread | None = None
         self._draw_count = 0
         self._draw_lock = threading.Lock()
@@ -300,13 +358,61 @@ class HotRedraw:
         self._unsubscribe = None
 
     def set_awaiting_input(self, awaiting: bool) -> None:
-        """Track whether the REPL is blocked on `input()`."""
+        """Track whether the REPL is blocked on `input()`.
+
+        While awaiting, no repaint is allowed (it would erase the typed line).
+        On resume, a skipped repaint is flushed once so the clock/WS state the
+        user missed is visible immediately after Enter.
+        """
         if awaiting:
-            self._awaiting.set()
-        else:
-            self._awaiting.clear()
+            # Synchronise with a draw that may already be in flight, so the
+            # screen is either fully repainted before input() starts or not at
+            # all while the line editor owns the cursor.
+            with self._draw_lock:
+                self._awaiting.set()
+            return
+        self._awaiting.clear()
+        if self._dirty.is_set():
+            self._wake.set()
 
     # -- internals ---------------------------------------------------------
+    def _has_pending_input(self) -> bool:
+        """True when the line editor holds characters that a repaint would erase.
+
+        Only meaningful while `input()` is active.  Pipes/non-tty streams cannot
+        be peeked reliably (and full-screen mode is not used on them), so they
+        report idle and keep the clock ticking.
+        """
+        if not self._awaiting.is_set():
+            return False
+        hook = self._pending_input
+        if hook is not None:
+            try:
+                return bool(hook())
+            except Exception:
+                return False
+        stream = self._stdin
+        if stream is None:
+            return False
+        try:
+            if not bool(getattr(stream, "isatty", lambda: False)()):
+                return False
+        except Exception:
+            return False
+        if os.name == "nt":
+            try:
+                import msvcrt
+
+                return bool(msvcrt.kbhit())
+            except Exception:
+                return False
+        try:
+            import select
+
+            return bool(select.select([stream], [], [], 0)[0])
+        except Exception:
+            return False
+
     def _on_change(self, *_args: Any, **_kwargs: Any) -> None:
         self._wake.set()
 
@@ -320,27 +426,34 @@ class HotRedraw:
                 if self._stop.wait(self.interval):
                     return
                 self._wake.clear()
+            if self._has_pending_input():
+                # The user has typed into the line buffer; clearing the screen
+                # here would erase it. Defer until set_awaiting_input(False).
+                self._dirty.set()
+                continue
             try:
                 page = self._read_page()  # type: ignore[misc]
             except Exception:
                 continue
-            if not changed:
-                # Periodic clock tick: the clock lives on the page status bar,
-                # which otherwise only refreshes on a command.
-                status = getattr(page, "status", None)
-                if status is not None:
-                    try:
-                        status.clock = str(self._clock())
-                    except Exception:
-                        pass
+            status = getattr(page, "status", None)
+            if status is not None:
+                try:
+                    status.clock = str(self._clock())
+                except Exception:
+                    pass
             try:
                 with self._draw_lock:
+                    if self._has_pending_input():
+                        # A key arrived between the check above and the draw.
+                        self._dirty.set()
+                        continue
+                    self._dirty.clear()
                     self.screen.draw(page)
                     self._draw_count += 1
-                if self._prompt and self._awaiting.is_set():
-                    prompt = getattr(self.screen, "prompt", None)
-                    if callable(prompt):
-                        prompt(self._prompt)
+                    if self._prompt and self._awaiting.is_set():
+                        prompt = getattr(self.screen, "prompt", None)
+                        if callable(prompt):
+                            prompt(self._prompt)
             except Exception:
                 # A repaint failure must never kill the input loop.
                 continue

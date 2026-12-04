@@ -458,15 +458,10 @@ def build_post_detail(
     else:
         blocks.append(text_block("还没有评论", indent="  "))
 
-    actions: list[str] = [
-        "p comment <内容>",
-        "p reply <评论id> <内容>",
-        "p edit",
-        "p delete",
-        "b 返回",
-        "r 刷新",
-        "? 帮助",
-    ]
+    actions: list[str] = ["p comment <内容>", "p reply <评论id> <内容>"]
+    if is_author:
+        actions.extend(["p edit", "p delete"])
+    actions.extend(["p share --to <会话ID>", "b 返回", "? 帮助"])
 
     post_id = as_text(post.get("id")) or "0"
     footer = f"评论 {count} 条"

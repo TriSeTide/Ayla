@@ -374,7 +374,7 @@ def test_group_subgroups_mentions_and_special_messages() -> None:
     assert page.title == "群聊 · 星海旅团"
     assert page.data["subgroup_id"] == "sg1"
     text = page.text
-    assert "子群: [默认组] ●12 | 闲聊 ●3·禁言 | 约稿 ○0" in text
+    assert "子群: 1.[默认组] ●12 | 2.闲聊 ●3·禁言 | 3.约稿 ○0" in text
     assert "@小鹿" in text
     assert "[[image:m1]]" in text
     assert "[分享·帖子] 周末的冰樱外拍" in text
