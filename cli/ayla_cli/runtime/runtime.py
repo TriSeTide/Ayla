@@ -3234,6 +3234,15 @@ class Runtime:
             if key in parsed.options:
                 payload[key] = parsed.options[key]
         self._apply_group_scope(parsed, payload)
+        if parsed.images:
+            image_ids: list[str] = []
+            for path in parsed.images:
+                uploaded = self.client.upload_image(path)
+                media_id = self._extract_media_id(uploaded)
+                if not media_id:
+                    raise MediaError(f"图片上传未返回 media_id：{path}")
+                image_ids.append(str(media_id))
+            payload["images"] = image_ids
         created = self._call_api("create_post", payload)
         created = created if isinstance(created, dict) else {}
         post_id = created.get("id") or created.get("post_id")

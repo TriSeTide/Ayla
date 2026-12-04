@@ -540,11 +540,11 @@ def build_post_editor(
         text_block(f"图片/视频: {image_count}/9"),
         text_block("字段：标题 / 正文 / 可见性。", indent="  "),
         text_block(
-            "提交：p edit --title <标题> --content <正文>" if editing else "提交：p create --title <标题> --content <正文>",
+            "提交：p edit --title <标题> --content <正文> --image <路径>" if editing else "提交：p create --title <标题> --content <正文> --image <路径>",
             indent="  ",
         ),
-        text_block("可选：--visibility public|friends|group", indent="  "),
-        text_block("说明：图片/视频当前仅展示数量，CLI 提交暂不支持上传。", indent="  "),
+        text_block("可选：--visibility public|friends|group · 可重复 --image（≤9）", indent="  "),
+        text_block("说明：图片随帖子一起上传；图片段以媒体 metadata 展示。", indent="  "),
     ]
     if not editing:
         blocks.append(text_block("清空/取消后不保存草稿。", indent="  "))
