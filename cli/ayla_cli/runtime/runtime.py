@@ -2492,6 +2492,20 @@ class Runtime:
             )
         raise make_error("INVALID_COMMAND", f"未知语音房操作：{action}")
 
+    def _apply_group_scope(self, parsed: ParsedCommand, payload: dict[str, Any]) -> dict[str, Any]:
+        """Mirror Web's group-scoped create payloads.
+
+        Web passes `group` when creating from a group tab; selected group ids
+        also constrain visibility.  The backend accepts these optional fields.
+        """
+        group_id = parsed.options.get("group") or parsed.options.get("group_id")
+        if group_id:
+            gid = str(group_id)
+            payload.setdefault("group", gid)
+            payload.setdefault("visibility", "group")
+            payload.setdefault("allowed_group_ids", [gid])
+        return payload
+
     def _voice_create(self, parsed: ParsedCommand) -> Page:
         name = parsed.options.get("name") or (parsed.args[1] if len(parsed.args) > 1 else "")
         if not name:
@@ -2500,6 +2514,7 @@ class Runtime:
         for key in ("visibility", "topic", "description"):
             if key in parsed.options:
                 payload[key] = parsed.options[key]
+        self._apply_group_scope(parsed, payload)
         created = self._call_api("create_voice_room", payload)
         created = created if isinstance(created, dict) else {}
         room_id = self._extract_media_id(created) or created.get("id") or created.get("room_id")
@@ -2899,6 +2914,7 @@ class Runtime:
         for key in ("description", "visibility"):
             if key in parsed.options:
                 payload[key] = parsed.options[key]
+        self._apply_group_scope(parsed, payload)
         created = self._call_api("create_live_room", payload)
         created = created if isinstance(created, dict) else {}
         room_id = created.get("id") or created.get("room_id") or created.get("channel_id")
@@ -3194,6 +3210,7 @@ class Runtime:
         for key in ("visibility", "topic"):
             if key in parsed.options:
                 payload[key] = parsed.options[key]
+        self._apply_group_scope(parsed, payload)
         created = self._call_api("create_post", payload)
         created = created if isinstance(created, dict) else {}
         post_id = created.get("id") or created.get("post_id")
@@ -3491,6 +3508,7 @@ class Runtime:
         for key in ("visibility", "category"):
             if key in parsed.options:
                 payload[key] = parsed.options[key]
+        self._apply_group_scope(parsed, payload)
         created = self._call_api("create_game", payload)
         created = created if isinstance(created, dict) else {}
         room_id = created.get("id") or created.get("game_id") or created.get("room_id")
