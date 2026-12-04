@@ -472,7 +472,7 @@ def test_live_studio_lists_owned_rooms_without_stream_secrets() -> None:
     assert "rtmp://" not in text
     assert "secret-live-key" not in str(page.data)
     assert "rtmp://" not in str(page.data)
-    assert "l addresses <n>" in page.actions
+    assert "l addresses <id>" in page.actions
     assert all(not action.startswith("/") for action in page.actions)
 
     empty = build_live_studio([], BADGES)
@@ -530,8 +530,8 @@ def test_game_room_members_commands_and_permission() -> None:
     assert "成员 2 人" in text
     assert "小鹿 · 座位 1 [房主]" in text
     assert "阿蓝 · 座位 2 [我]" in text
-    assert "g kick <n>" in page.actions
-    assert "g transfer <n>" in page.actions
+    assert "g kick <用户id>" in page.actions
+    assert "g transfer <用户id>" in page.actions
     assert "g delete" in page.actions
     assert all(not action.startswith("/") for action in page.actions)
 
@@ -569,8 +569,8 @@ def test_voice_studio_lists_my_rooms_and_empty_state() -> None:
     assert "深夜电台" in page.text
     assert "仅显示你创建的语音房" in page.text
     assert "v create" in page.actions
-    assert "v open <n>" in page.actions
-    assert "v delete <n>" in page.actions
+    assert "v open <id>" in page.actions
+    assert "v delete <id>" in page.actions
     assert all(not action.startswith("/") for action in page.actions)
     _assert_fits(page, 100)
     _assert_fits(page, 80)
@@ -692,11 +692,11 @@ def test_action_sets_are_role_and_context_aware() -> None:
 
     non_owner = build_voice_room(voice_room, voice_members, [], BADGES)
     assert "v leave" in non_owner.actions
-    for action in ("v kick <n>", "v transfer <n>", "v delete"):
+    for action in ("v kick <用户id>", "v transfer <用户id>", "v delete"):
         assert action not in non_owner.actions, action
 
     owner = build_voice_room(dict(voice_room, is_owner=True), voice_members, [], BADGES)
-    for action in ("v kick <n>", "v transfer <n>", "v delete"):
+    for action in ("v kick <用户id>", "v transfer <用户id>", "v delete"):
         assert action in owner.actions, action
 
     owner_by_id = build_voice_room(
@@ -738,7 +738,7 @@ def test_action_sets_are_role_and_context_aware() -> None:
     owner_room = build_game_room(
         dict(GAME_ROOMS[0], is_owner=True, is_member=True), GAME_MEMBERS, BADGES
     )
-    for action in ("g members", "g kick <n>", "g transfer <n>", "g delete", "g leave"):
+    for action in ("g members", "g kick <用户id>", "g transfer <用户id>", "g delete", "g leave"):
         assert action in owner_room.actions, action
     assert "g join" not in owner_room.actions
 
@@ -747,14 +747,14 @@ def test_action_sets_are_role_and_context_aware() -> None:
     )
     assert "g leave" in member_room.actions
     assert "g join" not in member_room.actions
-    for action in ("g members", "g kick <n>", "g transfer <n>", "g delete"):
+    for action in ("g members", "g kick <用户id>", "g transfer <用户id>", "g delete"):
         assert action not in member_room.actions, action
 
     outsider_room = build_game_room(
         dict(GAME_ROOMS[1], is_owner=False, is_member=False), [], BADGES
     )
     assert "g join" in outsider_room.actions
-    for action in ("g members", "g leave", "g kick <n>", "g transfer <n>", "g delete"):
+    for action in ("g members", "g leave", "g kick <用户id>", "g transfer <用户id>", "g delete"):
         assert action not in outsider_room.actions, action
 
 def test_all_hub_pages_fit_width_and_use_bare_actions() -> None:

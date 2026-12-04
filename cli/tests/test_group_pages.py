@@ -136,10 +136,9 @@ REQUESTS = [
     {"id": 66, "kind": "invite", "conversation_title": "旧群", "inviter": {"id": "u7", "nickname": "旧友"}, "status": "rejected"},
 ]
 
-EXPECTED_GROUP_CHAT_100 = "=== screen 0 | 14:22:03 | /group/g1/chat ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <n>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 3 · 未读 2 · @我 1 · ★置顶\n子群: 1.[默认组] ●1 | 2.闲聊 ●1·禁言\n────────────────────────────────────────────────────────────────────────────────────────────────────\n20:10  小鹿\n       今晚八点开黑\n20:11  阿蓝\n       @小鹿 看这个 [图片 m1]\n20:12  阿狸\n       收到\n       ↳ 回复 小鹿 20:10 · 今晚八点开黑\n20:13  阿蓝 戳了戳 小鹿\n20:14  · 小鹿 加入了群聊\n20:15  阿蓝\n       [分享·帖子] 周末的冰樱外拍\n20:16  阿蓝\n       [已撤回]\n────────────────────────────────────────────────────────────────────────────────────────────────────\n已显示最新 7 条（seq 10–16） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · mention <成员> <内容> · reply 引用 · recall 撤回 · poke 戳一戳\n  n 更早 · b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天 / 默认组"
+EXPECTED_GROUP_CHAT_100 = "=== screen 0 | 14:22:03 | /group/g1/chat ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 3 · 未读 2 · @我 1 · ★置顶\n子群: sg1.[默认组] ●1 | sg2.闲聊 ●1·禁言\n────────────────────────────────────────────────────────────────────────────────────────────────────\n20:10  小鹿\n       今晚八点开黑\n20:11  阿蓝\n       @小鹿 看这个 [图片 m1]\n20:12  阿狸\n       收到\n       ↳ 回复 小鹿 20:10 · 今晚八点开黑\n20:13  阿蓝 戳了戳 小鹿\n20:14  · 小鹿 加入了群聊\n20:15  阿蓝\n       [分享·帖子] 周末的冰樱外拍\n20:16  阿蓝\n       [已撤回]\n────────────────────────────────────────────────────────────────────────────────────────────────────\n已显示最新 7 条（seq 10–16） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · mention <用户id> <内容> · reply 引用 · recall 撤回 · poke 戳一戳\n  n 更早 · b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天 / 默认组"
 
-EXPECTED_VOICE_80 = '=== screen 0 | 14:22:03 | /group/g1/voice ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <n>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────\n语音 · 群内语音房（2）\n────────────────────────────────────────────────────────────────────────────────\n选择一个房间加入，或创建新的群内语音房。\n\n1. 夜航连麦   2 人 · 房主 小鹿 · 群内\n2. 自习室 · 我在   0 人 · 房主 阿蓝 · 群内\n────────────────────────────────────────────────────────────────────────────────\n已显示 2 个语音房 · v open <n> 进入 · v create 创建\n操作: v open <n> · v create · v members · v leave · b 返回\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 语音'
-
+EXPECTED_VOICE_80 = "=== screen 0 | 14:22:03 | /group/g1/voice ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────\n语音 · 群内语音房（2）\n────────────────────────────────────────────────────────────────────────────────\n选择一个房间加入，或创建新的群内语音房。\n\nvc1. 夜航连麦   2 人 · 房主 小鹿 · 群内\nvc2. 自习室 · 我在   0 人 · 房主 阿蓝 · 群内\n────────────────────────────────────────────────────────────────────────────────\n已显示 2 个语音房 · v open <id> 进入 · v create 创建\n操作: v open <id> · v create · v members · v leave · b 返回\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 语音"
 
 def test_group_chat_golden_100() -> None:
     page = build_group_scene(CONV, "chat", {"messages": MESSAGES, "subgroups": SUBGROUPS}, BADGES, width=100)
@@ -168,9 +167,9 @@ def test_group_scene_tabs_and_routes() -> None:
         assert [tab["label"] for tab in page.data["tabs"]] == ["聊天", "语音", "直播", "帖子", "桌游", "群资料"]
         assert sum(1 for tab in page.data["tabs"] if tab["active"]) == 1
         assert "群切换 gr" in page.text
-        assert "子群切换 gr subgroup <n>" in page.text
+        assert "子群切换 gr subgroup <id>" in page.text
         assert "群页切换 gr tab <tab>" in page.text
-        assert "gr open 1 " not in page.text
+        assert "gr open g1 " not in page.text
         rendered = render_page(page, width=80)
         assert "\x1b" not in rendered
         for line in rendered.splitlines():
@@ -199,7 +198,7 @@ def test_group_chat_message_types_and_window() -> None:
 
 
 def test_subgroup_labels_are_numbered_and_visible_on_home_and_long_chat() -> None:
-    expected = "子群: 1.[默认组] ●1 | 2.闲聊 ●1·禁言"
+    expected = "子群: sg1.[默认组] ●1 | sg2.闲聊 ●1·禁言"
     page = build_group_scene(CONV, "chat", {"messages": MESSAGES, "subgroups": SUBGROUPS}, BADGES)
     assert expected in page.text
 
@@ -256,9 +255,9 @@ def test_home_is_recent_group_chat_or_empty() -> None:
     assert "今晚八点开黑" in recent.text
     assert "群页:" not in recent.text  # tab row is renderer-owned, not duplicated in body
     assert "群切换 gr" in recent.text
-    assert "子群切换 gr subgroup <n>" in recent.text
+    assert "子群切换 gr subgroup <id>" in recent.text
     assert "群页切换 gr tab <tab>" in recent.text
-    assert "gr open 1 " not in recent.text  # never hard-code a group index
+    assert "gr open g1 " not in recent.text  # never hard-code a row position
 
     empty = build_home([], BADGES)
     assert empty.route == "/home"
@@ -271,7 +270,7 @@ def test_group_list_is_separate_directory() -> None:
     assert page.route == "/groups"
     assert page.title == "群列表"
     assert "星海旅团" in page.text
-    assert "gr open <n> chat" in " ".join(page.actions)
+    assert "gr open <id> chat" in " ".join(page.actions)
 
 
 def test_scene_empty_and_permission_states() -> None:
@@ -343,14 +342,14 @@ def test_group_info_owner_id_and_subgroup_labels_and_group_row_id() -> None:
     ]
     info = build_group_scene(conv, "info", {"members": members, "subgroups": SUBGROUPS}, BADGES)
     assert "群主：赩汐" in info.text
-    assert owner_id not in info.text
+    assert owner_id in info.text  # member row key is the user primary key
     assert "群 ID：g1" in info.text
-    assert "1. 默认组" in info.text
+    assert "sg1. 默认组" in info.text
     assert "默认组   默认组" not in info.text
-    assert "2. 闲聊" in info.text
+    assert "sg2. 闲聊" in info.text
 
     listing = build_groups([conv], BADGES)
-    assert "#g1" in listing.text
+    assert "g1. " in listing.text
 
 
 def test_messages_three_tabs_and_request_sections() -> None:
@@ -368,7 +367,7 @@ def test_messages_three_tabs_and_request_sections() -> None:
     assert "在线 · 在线" not in friends.text
     assert "离线 · 离线" not in friends.text
     assert "解除好友" not in " ".join(friends.actions)  # short operation hints only
-    assert "m open <n>" in " ".join(friends.actions)
+    assert "m open <用户id>" in " ".join(friends.actions)
 
     requests = build_requests(REQUESTS, BADGES)
     assert "消息中心 · 认证" in requests.text
@@ -379,8 +378,8 @@ def test_messages_three_tabs_and_request_sections() -> None:
     assert "[退群通知] 夜航船：旧友 已离开" in requests.text
     assert "赩汐" not in requests.text  # accepted requests are not pending work
     assert "旧群" not in requests.text  # rejected invitations are filtered too
-    assert "m accept <n>" in " ".join(requests.actions)
-    assert "m notice read <n>" in " ".join(requests.actions)
+    assert "m accept <请求id>" in " ".join(requests.actions)
+    assert "m notice read <请求id>" in " ".join(requests.actions)
 
     empty = build_requests([], BADGES)
     assert "暂无待处理认证消息" in empty.text
@@ -402,7 +401,7 @@ def test_group_hint_block_appears_exactly_once() -> None:
         build_group_scene(CONV, "info", {"members": CONV["members"]}, BADGES),
         build_home([CONV], BADGES, messages=MESSAGES, subgroups=SUBGROUPS),
     ]
-    labels = ("群切换 gr", "子群切换 gr subgroup <n>", "群页切换 gr tab <")
+    labels = ("群切换 gr", "子群切换 gr subgroup <id>", "群页切换 gr tab <")
     from ayla_cli.render.text import render_repl_page
 
     for page in pages:

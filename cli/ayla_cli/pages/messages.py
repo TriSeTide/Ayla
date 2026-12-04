@@ -79,7 +79,8 @@ def _conversation_row(index: int, conv: dict[str, Any], width: int) -> str:
     time_text = format_clock(last.get("created_at")) if last else "--:--"
     sender = as_text(last.get("sender_name"))
 
-    prefix = f"{index:>2}. {pin}{dot} "
+    key = as_text(conv.get("open_id") or conv.get("id")) or "?"
+    prefix = f"{key:>2}. {pin}{dot} "
     meta = f"({unread})" if unread else "     "
     fixed = f"  {meta}  {time_text}  "
     title_budget = max(6, min(16, width - display_width(prefix) - display_width(fixed) - 20))
@@ -107,11 +108,13 @@ def _friend_row(index: int, friendship: dict[str, Any], width: int) -> str:
         if bit and bit not in bits:
             bits.append(bit)
     dot = "●" if online_flag else "○"
-    line = f"{index:>2}. {dot} {name}   {' · '.join(bits)}"
+    key = as_text(user.get("id")) or "?"
+    line = f"{key:>2}. {dot} {name}   {' · '.join(bits)}"
     return truncate_display(line, max(20, width))
 
 
-def _request_row(index: int, kind: str, name: str, message: str, width: int) -> str:
+def _request_row(index: int, kind: str, name: str, message: str, width: int, entity_id: Any = None) -> str:
+    key = as_text(entity_id) or str(index)
     label = {
         "leave": "退群通知",
         "friend": "好友申请",
@@ -119,7 +122,7 @@ def _request_row(index: int, kind: str, name: str, message: str, width: int) -> 
         "join": "入群申请",
     }.get(kind, "认证消息")
     detail = f"：{message}" if message else ""
-    line = f"{index:>2}. [{label}] {name}{detail}"
+    line = f"{key:>2}. [{label}] {name}{detail}"
     return truncate_display(line, max(20, width))
 
 
@@ -159,7 +162,7 @@ def _build_request_blocks(
         index += 1
         title = as_text(notice.get("conversation_title")) or "群聊"
         member = as_text(notice.get("member_name")) or "群成员"
-        blocks.append(text_block(_request_row(index, "leave", f"{title}：{member} 已离开", "", width)))
+        blocks.append(text_block(_request_row(index, "leave", f"{title}：{member} 已离开", "", width, notice.get("id"))))
         refs.append({"index": index, "kind": "leave", "id": notice.get("id")})
     for request in friend_requests:
         if not _is_pending(request):
@@ -168,7 +171,7 @@ def _build_request_blocks(
         from_user = request.get("from_user") if isinstance(request.get("from_user"), dict) else {}
         name = user_display_name(from_user, "未知用户")
         message = as_text(request.get("message")).strip() or "请求添加你为好友"
-        blocks.append(text_block(_request_row(index, "friend", name, message, width)))
+        blocks.append(text_block(_request_row(index, "friend", name, message, width, request.get("id"))))
         refs.append({"index": index, "kind": "friend", "id": request.get("id")})
     for invite in invites:
         if not _is_pending(invite):
@@ -178,7 +181,7 @@ def _build_request_blocks(
         inviter = invite.get("inviter") if isinstance(invite.get("inviter"), dict) else {}
         inviter_name = user_display_name(inviter, "")
         message = "邀请你加入群聊" + (f"（{inviter_name}）" if inviter_name else "")
-        blocks.append(text_block(_request_row(index, "invite", name, message, width)))
+        blocks.append(text_block(_request_row(index, "invite", name, message, width, invite.get("id"))))
         refs.append({"index": index, "kind": "invite", "id": invite.get("id")})
     for request in join_requests:
         if not _is_pending(request):
@@ -188,7 +191,7 @@ def _build_request_blocks(
         applicant = request.get("applicant") if isinstance(request.get("applicant"), dict) else {}
         name = user_display_name(applicant, "未知用户")
         message = as_text(request.get("message")).strip() or "申请加入群聊"
-        blocks.append(text_block(_request_row(index, "join", f"{title}：{name}", message, width)))
+        blocks.append(text_block(_request_row(index, "join", f"{title}：{name}", message, width, request.get("id"))))
         refs.append({"index": index, "kind": "join", "id": request.get("id")})
     if not blocks:
         blocks = [text_block("暂无待处理认证消息")]
@@ -235,22 +238,22 @@ def build_messages(
 
     if tab == "friends":
         blocks = _build_friend_blocks(friend_rows, width)
-        footer = f"已显示 {len(friend_rows)} 位好友 · 私信 / 认证 可切换 · m open <n> 打开私聊"
-        actions = ["m open <n>", "m remove <n>", "m requests", "r 刷新", "b 返回", "? 帮助"]
+        footer = f"已显示 {len(friend_rows)} 位好友 · 私信 / 认证 可切换 · m open <用户id> 打开私聊"
+        actions = ["m open <用户id>", "m remove <用户id>", "m requests", "r 刷新", "b 返回", "? 帮助"]
     elif tab == "requests":
         blocks, refs = _build_request_blocks(
             request_rows, invite_rows, join_rows, leave_rows, width
         )
         footer = f"共 {len(refs)} 条认证消息 · 私信 / 好友 可切换 · 同意/拒绝后即时刷新"
-        actions = ["m accept <n>", "m reject <n>", "m notice read <n>", "m friends", "r 刷新", "b 返回", "? 帮助"]
+        actions = ["m accept <请求id>", "m reject <请求id>", "m notice read <请求id>", "m friends", "r 刷新", "b 返回", "? 帮助"]
     else:
         blocks = _build_chat_blocks(ordered, width)
         footer = f"已显示 {len(ordered)} 个会话 · 好友 / 认证 可切换 · n 下一页"
         actions = [
-            "m open <n>",
-            "m pin <n>",
-            "m unpin <n>",
-            "m remove <n>",
+            "m open <用户id>",
+            "m pin <用户id>",
+            "m unpin <用户id>",
+            "m remove <用户id>",
             "m friends",
             "m requests",
             "r 刷新",

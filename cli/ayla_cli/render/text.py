@@ -230,7 +230,7 @@ def _render_tab_row(page: Page, width: int) -> list[str]:
         # Unknown group tab: keep it visible without inventing a label.
         rendered.append(f"[{active}]")
     lines = wrap_display("群页: " + "  ".join(rendered), width)
-    hint = as_text(data.get("tab_hint")) or "gr open <n> chat|voice|live|posts|games|info"
+    hint = as_text(data.get("tab_hint")) or "gr open <群id> chat|voice|live|posts|games|info"
     lines.extend(wrap_display("切换: " + plain_action_hint(hint), width))
     return lines
 

@@ -256,8 +256,7 @@ FAVORITES = [
     },
 ]
 
-EXPECTED_POSTS_80 = "=== screen 0 | 14:22:03 | /posts ===\nAyla   主页   语音   直播   [帖子]   桌游       搜索   我\n帖子 · [全部]   热门   公开   好友   我的\n共 1 条帖子\n────────────────────────────────────────────────────────────────────────────────\n1. 小鹿  12-03 20:14  [公开]\n    周末的冰樱外拍\n    今天去公园拍了新照片，光线很好。\n    [图片 m1]\n    评论 3 · 浏览 12\n────────────────────────────────────────────────────────────────────────────────\n已显示 1 条 · r 刷新\n筛选: p all|hot|public|friends|mine\n操作: p open <n> · p create · p all · p mine · p user <id> · r 刷新 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 帖子 / 帖子"
-
+EXPECTED_POSTS_80 = "=== screen 0 | 14:22:03 | /posts ===\nAyla   主页   语音   直播   [帖子]   桌游       搜索   我\n帖子 · [全部]   热门   公开   好友   我的\n共 1 条帖子\n────────────────────────────────────────────────────────────────────────────────\n9. 小鹿  12-03 20:14  [公开]\n    周末的冰樱外拍\n    今天去公园拍了新照片，光线很好。\n    [图片 m1]\n    评论 3 · 浏览 12\n────────────────────────────────────────────────────────────────────────────────\n已显示 1 条 · r 刷新\n筛选: p all|hot|public|friends|mine\n操作: p open <id> · p create · p all · p mine · p user <id> · r 刷新 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 帖子 / 帖子"
 
 def test_posts_hub_golden_80_columns() -> None:
     page = build_posts_hub([POST_A], BADGES, "all", 80)
@@ -269,7 +268,7 @@ def test_posts_hub_golden_80_columns() -> None:
 def test_posts_hub_filters_and_dedicated_scopes() -> None:
     all_page = build_posts_hub([POST_A, POST_B], BADGES, "all")
     assert "帖子 · [全部]   热门   公开   好友   我的" in all_page.text
-    assert "1. 小鹿" in all_page.text and "2. 阿狸" in all_page.text
+    assert "9. 小鹿" in all_page.text and "10. 阿狸" in all_page.text
     assert all_page.data["posts"][0]["id"] == 9
     assert all_page.data["posts"][1]["id"] == 10
     assert "p mine" in all_page.actions
@@ -284,7 +283,7 @@ def test_posts_hub_filters_and_dedicated_scopes() -> None:
     assert mine_page.route == "/posts/mine"
     assert mine_page.title == "我的帖子"
     assert "我的帖子" in mine_page.text
-    assert "p open <n>" in mine_page.actions and "p create" in mine_page.actions
+    assert "p open <id>" in mine_page.actions and "p create" in mine_page.actions
 
     owner_page = build_user_posts(USER, [POST_A], BADGES)
     assert owner_page.route == "/user/u1/posts"
@@ -572,7 +571,7 @@ def test_favorites_all_types_and_unavailable() -> None:
     ]
     assert page.data["ordered"][-1]["available"] is False
     assert page.data["total"] == 6
-    for action in ("fav open <n>", "fav remove <n>", "fav --type <分类>"):
+    for action in ("fav open <收藏id>", "fav remove <收藏id>", "fav --type <分类>"):
         assert action in page.actions
 
     live_only = build_favorites([FAVORITES[2]], BADGES, type_filter="live")

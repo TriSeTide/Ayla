@@ -318,7 +318,7 @@ def test_open_group_and_private(tmp_path):
         assert len(page.data["messages"]) == 3
 
         assert runtime.execute("/b").page.route == "/groups"
-        assert runtime.execute("/chats open c1").ok
+        assert runtime.execute("/chats open u2").ok
         page = runtime.read()
         assert page.route == "/chat/c1"
         assert page.data["conv_type"] == "private"
@@ -330,10 +330,10 @@ def test_open_by_index_and_alias(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
         runtime.execute("/h")
-        assert runtime.execute("/open 1").page.route == "/group/g1/chat"
+        assert runtime.execute("/open g1").page.route == "/group/g1/chat"
         runtime.execute("/b")
         runtime.execute("/chats")
-        assert runtime.execute("/open c1").page.route == "/chat/c1"
+        assert runtime.execute("/open u2").page.route == "/chat/c1"
     finally:
         runtime.close()
 
@@ -341,10 +341,29 @@ def test_open_by_index_and_alias(tmp_path):
 # ---------------------------------------------------------------------------
 # Sending / drafts
 # ---------------------------------------------------------------------------
+def test_chats_open_uses_user_primary_key_and_reply_payload(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("/chats open u2 text 你好")
+        assert result.ok, result.error
+        assert result.page.route == "/chat/c1"
+        assert client.sent[-1][0] == "c1"
+        assert client.sent[-1][1]["type"] == "text"
+        assert client.sent[-1][1]["content"] == "你好"
+
+        # A numeric value is an id, never a row position.
+        runtime.execute("/h")
+        missing = runtime.execute("/chats open 12")
+        assert not missing.ok
+        assert missing.page.route != "/chat/c1"
+    finally:
+        runtime.close()
+
+
 def test_text_send_updates_page_and_clears_draft(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         before = runtime.rev
         result = runtime.execute("/text 晚上好")
         assert result.ok
@@ -361,7 +380,7 @@ def test_text_send_updates_page_and_clears_draft(tmp_path):
 def test_failed_send_keeps_current_page_and_draft(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         before_rev = runtime.rev
         before_route = runtime.read().route
         client.send_error = ApiError(500, "后端炸了")
@@ -379,7 +398,7 @@ def test_failed_send_keeps_current_page_and_draft(tmp_path):
 def test_mixed_upload_segments_and_seen_media(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         result = runtime.execute("/mixed 看图 --image a.png --image b.png")
         assert result.ok
         payload = client.sent[-1][1]
@@ -395,7 +414,7 @@ def test_mixed_upload_segments_and_seen_media(tmp_path):
 def test_reply_recall_poke(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path, FakeClient(private_count=5))
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         result = runtime.execute("/reply 1 收到")
         assert result.ok
         payload = client.sent[-1][1]
@@ -421,7 +440,7 @@ def test_reply_recall_poke(tmp_path):
 def test_next_loads_older_messages(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path, FakeClient(private_count=40))
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         page = runtime.read()
         assert len(page.data["messages"]) == 20
         oldest = page.data["messages"][0]["seq"]
@@ -460,7 +479,7 @@ def test_status_command(tmp_path):
 def test_read_does_not_mutate_or_call(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         page_before = runtime.read()
         calls_before = len(client.calls)
         seen_before = runtime.seen_media()
@@ -597,7 +616,7 @@ def test_page_stack_persists(tmp_path):
 def test_draft_survives_new_runtime(tmp_path):
     runtime, client, store, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("/chats open c1")
+        runtime.execute("/chats open u2")
         runtime.set_draft("c1", "跨进程草稿")
     finally:
         runtime.close()

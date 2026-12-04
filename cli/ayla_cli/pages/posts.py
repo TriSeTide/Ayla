@@ -3,7 +3,7 @@
 Phase 2 builders work on plain backend dictionaries (Post / PostComment shaped)
 and never touch the network.  Feed pagination is delegated to the runtime; the
 builders only render the current page and expose a stable, index-based action
-list so ``p open <n>`` can address rows.
+list so ``p open <id>`` can address rows.
 """
 from __future__ import annotations
 
@@ -194,7 +194,8 @@ def _stats_line(post: dict[str, Any]) -> str:
 def _post_row(index: int, post: dict[str, Any], width: int, media: MediaCollector) -> list[dict[str, Any]]:
     when = format_when(post.get("created_at"))
     tags = visibility_labels(post)
-    head = f"{index:>2}. {author_name(post)}  {when}"
+    key = as_text(post.get("id")) or str(index)
+    head = f"{key:>2}. {author_name(post)}  {when}"
     if tags:
         head += "  [" + "·".join(tags) + "]"
     lines = [text_block(head)]
@@ -303,7 +304,7 @@ def build_posts_hub(
     ]
 
     actions: list[str] = [
-        "p open <n>",
+        "p open <id>",
         "p create",
         "p all",
     ]
@@ -383,7 +384,7 @@ def _comment_row(
     when = format_when(comment.get("created_at"))
     comment_id = as_text(comment.get("id") or comment.get("comment_id")).strip()
     id_label = f"#{comment_id}" if comment_id else f"#{index}"
-    head = f"{index:>2}. {id_label} {author}  {when}"
+    head = f"{id_label} {author}  {when}"
     reply_to = comment.get("reply_to")
     if reply_to is not None:
         parent = by_id.get(str(reply_to))

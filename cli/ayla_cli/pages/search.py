@@ -66,10 +66,11 @@ def _join_policy_label(item: dict[str, Any]) -> str:
 
 def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list[dict[str, Any]]:
     lines: list[dict[str, Any]] = []
+    key = as_text(item.get("id")) or str(index)
     if kind == "user":
         name = display_name(item, "用户")
         username = as_text(item.get("username"))
-        head = f"{index:>2}. {name}"
+        head = f"{key:>2}. {name}"
         if username:
             head += f"  @{username}"
         status = as_text(item.get("display_status"))
@@ -83,7 +84,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "group":
         title = as_text(item.get("title")).strip() or "未命名群"
-        head = f"{index:>2}. {title}"
+        head = f"{key:>2}. {title}"
         if item.get("member_count") is not None:
             head += f"  {as_int(item.get('member_count'))} 人"
         policy = _join_policy_label(item)
@@ -95,7 +96,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "post":
         title = as_text(item.get("title")).strip()
-        head = f"{index:>2}. {author_name(item)}"
+        head = f"{key:>2}. {author_name(item)}"
         if title:
             head += f"  「{truncate_display(title, max(8, width // 2))}」"
         tags = visibility_labels(item)
@@ -116,7 +117,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "live":
         title = as_text(item.get("title")).strip() or "未命名直播间"
-        head = f"{index:>2}. {title}"
+        head = f"{key:>2}. {title}"
         owner = as_text(item.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -128,7 +129,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "voice":
         name = as_text(item.get("name")).strip() or "未命名语音房"
-        head = f"{index:>2}. {name}"
+        head = f"{key:>2}. {name}"
         owner = as_text(item.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -139,7 +140,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "game":
         name = as_text(item.get("name")).strip() or "未命名桌游室"
-        head = f"{index:>2}. {name}"
+        head = f"{key:>2}. {name}"
         owner = item.get("owner")
         owner_name = display_name(owner, "") if isinstance(owner, dict) else as_text(item.get("owner_nickname"))
         if owner_name:
@@ -150,7 +151,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
         lines.append(text_block(head))
         return lines
 
-    return [text_block(f"{index:>2}. {as_text(item.get('title') or item.get('name') or item.get('id'))}")]
+    return [text_block(f"{key:>2}. {as_text(item.get('title') or item.get('name') or item.get('id'))}")]
 
 
 def build_search(
@@ -217,7 +218,7 @@ def build_search(
 
     actions = ["s <关键词>", "s --type <分类>"]
     if query:
-        actions.extend(["s open <n>", "s next"])
+        actions.extend(["s open <结果id>", "s next"])
     actions.extend(["s --history", "s --clear-history", "b 返回", "? 帮助"])
 
     data = {

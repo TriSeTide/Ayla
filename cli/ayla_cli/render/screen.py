@@ -195,6 +195,12 @@ class FullScreen:
         self.enabled = self.force or bool(getattr(self.stream, "isatty", lambda: False)())
         self._entered = False
         self._io_lock = threading.RLock()
+        # Last painted page-region lines.  Hot updates diff against this so a
+        # one-second clock tick rewrites only the status line instead of
+        # clearing the whole terminal (and the user's in-progress input).
+        self._last_lines: list[str] | None = None
+        self._last_width: int | None = None
+        self._last_rows: int | None = None
 
     def enter(self) -> None:
         if not self.enabled:
@@ -223,24 +229,75 @@ class FullScreen:
             self.stream.write(text)
             self.stream.flush()
 
+    def _page_lines(self, page: Page) -> tuple[list[str], int, int]:
+        columns, rows = shutil.get_terminal_size((100, 30))
+        width = max(20, int(columns))
+        rows = max(2, int(rows))
+        lines = render_repl_page(page, width=width).splitlines() or [""]
+        chrome_count = len(render_repl_chrome(page, width=width))
+        tail_count = len(render_repl_action_block(page, width=width))
+        lines = fit_lines(
+            lines,
+            max(1, rows - 1),
+            header_count=chrome_count,
+            tail_count=tail_count,
+        )
+        return lines, width, rows
+
+    def _paint_page(self, lines: list[str], old: list[str] | None) -> None:
+        """Paint page rows, changing only rows whose text differs.
+
+        The bottom terminal row is the input line and is never touched here.
+        old is None forces the initial paint.
+        """
+        esc = chr(27)
+        if old is None:
+            for index, line in enumerate(lines, start=1):
+                self.stream.write(f"{esc}[{index};1H{esc}[2K{line}")
+            return
+        for index, line in enumerate(lines, start=1):
+            previous = old[index - 1] if index <= len(old) else None
+            if previous != line:
+                self.stream.write(f"{esc}[{index};1H{esc}[2K{line}")
+        for index in range(len(lines) + 1, len(old) + 1):
+            self.stream.write(f"{esc}[{index};1H{esc}[2K")
+
     def draw(self, page: Page) -> None:
         with self._io_lock:
             if not self.enabled:
                 self.stream.write(render_repl_page(page) + "\n")
                 self.stream.flush()
                 return
-            columns, rows = shutil.get_terminal_size((100, 30))
-            width = max(20, int(columns))
-            lines = render_repl_page(page, width=width).splitlines() or [""]
-            chrome_count = len(render_repl_chrome(page, width=width))
-            tail_count = len(render_repl_action_block(page, width=width))
-            lines = fit_lines(
-                lines,
-                max(1, int(rows) - 1),
-                header_count=chrome_count,
-                tail_count=tail_count,
-            )
-            self.stream.write(CLEAR + "\n".join(lines) + "\n" + SHOW_CURSOR)
+            lines, width, rows = self._page_lines(page)
+            self._last_lines = lines
+            self._last_width = width
+            self._last_rows = rows
+            self.stream.write(CLEAR)
+            self._paint_page(lines, None)
+            esc = chr(27)
+            self.stream.write(f"{esc}[{rows};1H{esc}[2K" + SHOW_CURSOR)
+            self.stream.flush()
+
+    def update(self, page: Page) -> None:
+        """Event-driven partial repaint; never clears the terminal or input row."""
+        with self._io_lock:
+            if not self.enabled:
+                return
+            lines, width, rows = self._page_lines(page)
+            if (
+                self._last_lines is None
+                or self._last_width != width
+                or self._last_rows != rows
+            ):
+                self.draw(page)
+                return
+            esc = chr(27)
+            self.stream.write(f"{esc}[s")
+            try:
+                self._paint_page(lines, self._last_lines)
+            finally:
+                self.stream.write(f"{esc}[u")
+            self._last_lines = lines
             self.stream.flush()
 
 
@@ -425,11 +482,6 @@ class HotRedraw:
                 if self._stop.wait(self.interval):
                     return
                 self._wake.clear()
-            if self._has_pending_input():
-                # The user has typed into the line buffer; clearing the screen
-                # here would erase it. Defer until set_awaiting_input(False).
-                self._dirty.set()
-                continue
             try:
                 page = self._read_page()  # type: ignore[misc]
             except Exception:
@@ -442,17 +494,15 @@ class HotRedraw:
                     pass
             try:
                 with self._draw_lock:
-                    if self._has_pending_input():
-                        # A key arrived between the check above and the draw.
-                        self._dirty.set()
-                        continue
                     self._dirty.clear()
-                    self.screen.draw(page)
+                    # The page region is diffed; the bottom input row is never
+                    # touched, so a tick or WS event cannot erase typed text.
+                    updater = getattr(self.screen, "update", None)
+                    if callable(updater):
+                        updater(page)
+                    else:
+                        self.screen.draw(page)
                     self._draw_count += 1
-                    if self._prompt and self._awaiting.is_set():
-                        prompt = getattr(self.screen, "prompt", None)
-                        if callable(prompt):
-                            prompt(self._prompt)
             except Exception:
                 # A repaint failure must never kill the input loop.
                 continue

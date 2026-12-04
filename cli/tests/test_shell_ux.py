@@ -348,9 +348,12 @@ def test_screen_subprocess_defers_after_typed_input(tmp_path: Path) -> None:
         time.sleep(0.35)
         frozen = snapshot()
         frozen_len = len(frozen)
-        time.sleep(1.6)  # several 1s ticks would otherwise repaint
-        assert len(snapshot()) == frozen_len  # no CLEAR/prompt rewrite
-        assert "CMD:gr op" not in snapshot()
+        time.sleep(1.6)  # several 1s ticks should update only diffed rows
+        later = snapshot()
+        delta = later[frozen_len:]
+        assert delta  # clock advanced
+        assert "\x1b[2J" not in delta  # never clears the screen again
+        assert "CMD:gr op" not in later
         marker.unlink()
         proc.stdin.write(b"\n")
         proc.stdin.flush()
@@ -513,6 +516,10 @@ class _RecordingFullScreen(FullScreen):
         self.drawn.append(page)
         super().draw(page)
 
+    def update(self, page: Page) -> None:
+        self.drawn.append(page)
+        super().update(page)
+
 
 class _FakeRuntime:
     def __init__(self, pages: list[Page]) -> None:
@@ -545,6 +552,28 @@ class _FakeRuntime:
 
     def close(self) -> None:
         self.closed = True
+
+
+def test_full_screen_update_rewrites_only_changed_page_rows(monkeypatch) -> None:
+    import io
+    import ayla_cli.render.screen as screen_mod
+
+    real_size = screen_mod.shutil.get_terminal_size
+    monkeypatch.setattr(screen_mod.shutil, "get_terminal_size", lambda *a, **k: (100, 20))
+    stream = io.StringIO()
+    try:
+        screen = screen_mod.FullScreen(stream=stream, force=True)
+        screen.draw(_page(text="正文", status=StatusBar(clock="10:00:01")))
+        stream.seek(0)
+        stream.truncate(0)
+        screen.update(_page(text="正文", status=StatusBar(clock="10:00:02")))
+        delta = stream.getvalue()
+    finally:
+        screen_mod.shutil.get_terminal_size = real_size  # type: ignore[assignment]
+    assert "\x1b[2J" not in delta
+    assert "10:00:02" in delta
+    assert delta.count("\x1b[2K") == 2  # header clock + status clock
+    assert "\x1b[20;1H" not in delta  # bottom input row is reserved
 
 
 def test_full_screen_draw_paints_home_tabs_and_switches() -> None:
@@ -716,17 +745,12 @@ def test_hot_redraw_defers_repaint_while_user_is_typing() -> None:
     try:
         runtime.emit()
         time.sleep(0.2)
-        # No clear, no partial prompt rewrite: the typed buffer is untouched.
-        assert stream.getvalue() == ""
-        assert hot.draw_count == 0
-        assert screen.drawn == []
-
-        # Enter pressed: input() returns and the deferred repaint is flushed.
-        hot.set_awaiting_input(False)
-        time.sleep(0.15)
+        # The page region is diffed while the bottom input row is reserved, so
+        # the typed buffer is untouched even though the clock updates.
         assert hot.draw_count >= 1
         assert screen.drawn
-        assert CLEAR in stream.getvalue()
+        assert stream.getvalue().count(CLEAR) == 1
+        assert "> " not in stream.getvalue()
         assert screen.drawn[-1].status.clock != "10:00:00"
     finally:
         hot.stop()
@@ -787,11 +811,12 @@ def test_hot_redraw_keeps_ticking_at_idle_prompt() -> None:
     hot.start()
     try:
         time.sleep(0.2)
-        # Idle prompt still repaints: clock advances and the prompt is restored.
+        # Idle prompt updates only the diffed page region; the clock advances
+        # and the input row is not cleared or re-prompted.
         assert hot.draw_count >= 2
         assert screen.drawn[-1].status.clock != "10:00:00"
-        assert CLEAR in stream.getvalue()
-        assert stream.getvalue().endswith("> ")
+        assert stream.getvalue().count(CLEAR) == 1
+        assert not stream.getvalue().endswith("> ")
     finally:
         hot.stop()
 

@@ -156,7 +156,8 @@ def _hub_row(index: int, room: dict[str, Any], width: int) -> str:
     owner = _owner_name(room)
     members = _member_count(room, [])
     labels = _visibility_labels(room)
-    parts = [f"{index:>2}. [{label}] {name}"]
+    key = as_text(room.get("id")) or str(index)
+    parts = [f"{key:>2}. [{label}] {name}"]
     if owner:
         parts.append(owner)
     parts.append(f"{members} 人")
@@ -304,7 +305,7 @@ def build_games_hub(
         blocks.append(text_block("输入 g create 建一个房间", indent="  "))
 
     actions = [
-        "g open <n>",
+        "g open <id>",
         "g create",
         "g all",
         "r",
@@ -470,7 +471,7 @@ def build_game_room(
     if not can_view:
         actions = ["b", "r"]
     elif is_owner:
-        actions = ["g members", "g kick <n>", "g transfer <n>", "g delete", "g leave", "b"]
+        actions = ["g members", "g kick <用户id>", "g transfer <用户id>", "g delete", "g leave", "b"]
     elif is_member:
         actions = ["g leave", "b"]
     else:

@@ -59,15 +59,17 @@ def _message_preview(target: dict[str, Any]) -> str:
 
 def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict[str, Any]]:
     kind = _favorite_type(favorite)
+    target = favorite.get("target") if isinstance(favorite.get("target"), dict) else {}
+    key = as_text(favorite.get("id") or favorite.get("favorite_id") or favorite.get("target_id") or target.get("id")) or str(index)
     label = _TYPE_LABELS.get(kind, kind or "内容")
     target = favorite.get("target")
     if not isinstance(target, dict) or not target:
-        return [text_block(f"{index:>2}. [{label}] 内容不可用")]
+        return [text_block(f"{key:>2}. [{label}] 内容不可用")]
 
     lines: list[dict[str, Any]] = []
     if kind == "post":
         title = as_text(target.get("title")).strip()
-        head = f"{index:>2}. [帖子] {title or truncate_display(clean_line(target.get('body')), 24)}"
+        head = f"{key:>2}. [帖子] {title or truncate_display(clean_line(target.get('body')), 24)}"
         lines.append(text_block(head))
         lines.append(text_block(author_name(target), indent="    "))
         stats: list[str] = []
@@ -81,7 +83,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "message":
         sender = as_text(target.get("sender_nickname")).strip() or "消息"
-        head = f"{index:>2}. [消息] {sender}"
+        head = f"{key:>2}. [消息] {sender}"
         if target.get("seq") is not None:
             head += f"  #{as_int(target.get('seq'))}"
         lines.append(text_block(head))
@@ -92,7 +94,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "live":
         title = as_text(target.get("title")).strip() or "未命名直播间"
-        head = f"{index:>2}. [直播] {title}"
+        head = f"{key:>2}. [直播] {title}"
         owner = as_text(target.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -102,7 +104,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "voice":
         name = as_text(target.get("name")).strip() or "未命名语音房"
-        head = f"{index:>2}. [语音房] {name}"
+        head = f"{key:>2}. [语音房] {name}"
         owner = as_text(target.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -113,7 +115,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "game":
         name = as_text(target.get("name")).strip() or "未命名桌游房"
-        head = f"{index:>2}. [桌游房] {name}"
+        head = f"{key:>2}. [桌游房] {name}"
         owner = target.get("owner")
         owner_name = display_name(owner, "") if isinstance(owner, dict) else as_text(target.get("owner_nickname"))
         if owner_name:
@@ -122,7 +124,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
         lines.append(text_block(head))
         return lines
 
-    head = f"{index:>2}. [{label}] {as_text(target.get('title') or target.get('name') or favorite.get('target_id'))}"
+    head = f"{key:>2}. [{label}] {as_text(target.get('title') or target.get('name') or favorite.get('target_id'))}"
     return [text_block(head)]
 
 
@@ -167,7 +169,7 @@ def build_favorites(
 
     footer = [f"已显示 {len(items)} 条 · " + ("n 下一页 · " if has_more else "") + "r 刷新"]
 
-    actions = ["fav open <n>", "fav remove <n>", "fav --type <分类>"]
+    actions = ["fav open <收藏id>", "fav remove <收藏id>", "fav --type <分类>"]
     if has_more:
         actions.append("n 下一页")
     actions.extend(["b 返回", "? 帮助"])

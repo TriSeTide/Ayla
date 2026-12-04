@@ -866,14 +866,14 @@ class Runtime:
                 return self._group_manage(parsed, sub)
             if sub == "subgroup":
                 if len(parsed.args) < 2:
-                    raise make_error("INVALID_COMMAND", "用法：gr subgroup <n> | gr subgroup add|rename|mute|delete ...")
+                    raise make_error("INVALID_COMMAND", "用法：gr subgroup <id> | gr subgroup add|rename|mute|delete ...")
                 keyword = str(parsed.args[1]).lower()
                 if keyword in ("add", "rename", "mute", "delete"):
                     return self._group_subgroup_manage(parsed, keyword)
                 return self._open_group_subgroup(parsed, parsed.args[1])
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：gr | gr open <n|id> <tab> | gr tab <tab> | gr subgroup <n>",
+                "用法：gr | gr open <群id> <tab> | gr tab <tab> | gr subgroup <id>",
             )
         groups = self._list_conversations("group")
         badges = self._fetch_badges()
@@ -901,8 +901,13 @@ class Runtime:
     def _cmd_chats(self, parsed: ParsedCommand) -> Page:
         if parsed.args:
             if parsed.args[0].lower() != "open":
-                raise make_error("INVALID_COMMAND", "用法：chats open <n|id>")
-            return self._open_from_list(parsed, "private")
+                raise make_error(
+                    "INVALID_COMMAND",
+                    "用法：chats open <用户id> [text|image <内容/路径>]",
+                )
+            if len(parsed.args) < 2:
+                raise make_error("INVALID_COMMAND", "用法：chats open <用户id>")
+            return self._open_chats_target(parsed.args[1], parsed)
         return self._messages_private(parsed)
 
     # ------------------------------------------------------------------
@@ -930,10 +935,10 @@ class Runtime:
         if sub == "notice":
             if len(args) >= 2 and args[1] == "read":
                 return self._request_action(parsed, "read")
-            raise make_error("INVALID_COMMAND", "用法：m notice read <n>")
+            raise make_error("INVALID_COMMAND", "用法：m notice read <请求id>")
         raise make_error(
             "INVALID_COMMAND",
-            "用法：m | m friends | m requests | m open <n> | m accept <n> | m reject <n>",
+            "用法：m | m friends | m requests | m open <用户id> | m accept <请求id> | m reject <请求id>",
         )
 
     def _open_from_list(self, parsed: ParsedCommand, kind: str) -> Page:
@@ -955,7 +960,7 @@ class Runtime:
 
     def _cmd_open(self, parsed: ParsedCommand) -> Page:
         if not parsed.args:
-            raise make_error("INVALID_COMMAND", "用法：open <n|id>")
+            raise make_error("INVALID_COMMAND", "用法：open <id>")
         target = parsed.args[0]
         page = self._state.current
         view = str((page.data or {}).get("view") or "") if page is not None else ""
@@ -1113,7 +1118,7 @@ class Runtime:
             if head in ("b", "r", "n", "q", "h", "?") and head in simple_seen:
                 continue
             if text.startswith("gr open ") and ("|" in text or len(text) > 28):
-                text = "gr open <n> <tab>"
+                text = "gr open <群id> <tab>"
             # User-visible hints never carry long option examples; keep only
             # the command head ("v create", "p edit", "mixed", ...).  The one
             # required confirmation flag stays executable.
@@ -1356,21 +1361,17 @@ class Runtime:
         text = str(target if target is not None else "").strip()
         if not text:
             raise make_error("INVALID_COMMAND", f"缺少{label}")
-        if text.isdigit():
-            index = int(text)
-            if 1 <= index <= len(rows):
-                for key in id_keys:
-                    value = rows[index - 1].get(key)
-                    if value is not None and value != "":
-                        return str(value)
-                value = self._id_of(rows[index - 1])
-                if value:
-                    return value
-            raise make_error("NOT_FOUND", f"没有第 {index} 个{label}")
+        # Numeric targets are primary keys, never row positions: lists are
+        # ordered by activity and their order can change at any time.
+        for row in rows:
+            for key in ("open_id", "peer_user_id", *id_keys, "id"):
+                value = row.get(key)
+                if value is not None and value != "" and str(value) == text:
+                    return str(value)
         return text
 
     def _list_for_kind(self, kind: str) -> list[dict]:
-        """Fetch a list page's backing rows for direct open <n> from startup."""
+        """Fetch a list page's backing rows for direct open by id from startup."""
         try:
             if kind == "voice":
                 return self._rows(self._call_api("list_voice_rooms", filter="all", limit=50))
@@ -1399,7 +1400,7 @@ class Runtime:
     def _group_tab_hint(self, conv_id: Any) -> str:
         # Generic hint; a cached list index can differ from the page the user
         # is on, so never hard-code 1 here.  The renderer prints the tab row.
-        return "gr open <n> <tab>"
+        return "gr open <群id> <tab>"
 
     def _home_group_line(self, groups: list[dict]) -> str:
         from ..pages.common import as_int, conversation_title, truncate_display
@@ -1475,7 +1476,7 @@ class Runtime:
         view = str(data.get("view") or "")
         if target is None:
             if len(parsed.args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：m open <n>")
+                raise make_error("INVALID_COMMAND", "用法：m open <用户id>")
             target = parsed.args[1]
         target = str(target)
         index = int(target) if target.isdigit() else 0
@@ -1509,9 +1510,15 @@ class Runtime:
                         return self._open_private_with_user(str(user_id), parsed)
                     except Exception:
                         pass
-            # Requests tab still resolves numeric opens against private chats.
-            conv = self._resolve_conversation(target, expected_kind="private")
-            return self._navigate(self._build_conversation_page(conv, push=False))
+            # Requests tab can still open a peer chat by immutable user id.
+            return self._open_chats_target(target, parsed)
+        if view == "messages":
+            rows = self._page_has_list(page, "conversations")
+            for row in rows:
+                open_id = row.get("open_id") or row.get("peer_user_id")
+                if open_id is not None and str(open_id) == target:
+                    return self._open_chats_target(str(open_id), parsed)
+            return self._open_chats_target(target, parsed)
         conv = self._resolve_conversation(target, expected_kind="private")
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
@@ -1520,7 +1527,11 @@ class Runtime:
         return self._navigate(page)
 
     def _messages_private(self, parsed: ParsedCommand) -> Page:
-        conversations = self._list_conversations("private")
+        conversations = []
+        for item in self._list_conversations("private"):
+            conv = dict(item or {})
+            conv["open_id"] = self._peer_user_id(conv)
+            conversations.append(conv)
         badges = self._fetch_badges()
         page = self._factory_make("build_messages", conversations, badges)
         page = self._decorate(
@@ -1539,10 +1550,11 @@ class Runtime:
         page.actions = self._with_actions(
             page,
             [
-                "m open <n>",
-                "m pin <n>",
-                "m unpin <n>",
-                "m remove <n>",
+                "m open <用户id>",
+                "chats open <用户id> text <内容>",
+                "m pin <用户id>",
+                "m unpin <用户id>",
+                "m remove <用户id>",
                 "m friends",
                 "m requests",
                 "n 下一页",
@@ -1558,13 +1570,16 @@ class Runtime:
             raise make_error("INVALID_COMMAND", "当前页面不是私信列表")
         args = list(parsed.args)
         if len(args) < 2:
-            raise make_error("INVALID_COMMAND", f"用法：m {'pin' if pinned else 'unpin'} <n>")
+            raise make_error("INVALID_COMMAND", f"用法：m {'pin' if pinned else 'unpin'} <用户id>")
         rows = self._page_has_list(page, "conversations")
         target = str(args[1])
-        index = int(target) if target.isdigit() else 0
-        if not (1 <= index <= len(rows)):
-            raise make_error("NOT_FOUND", f"没有第 {target} 个会话")
-        conv_id = rows[index - 1].get("id")
+        row = next(
+            (r for r in rows if str(r.get("open_id") or r.get("peer_user_id") or "") == target),
+            None,
+        )
+        if row is None:
+            raise make_error("NOT_FOUND", f"没有用户 {target} 的私信会话")
+        conv_id = row.get("id")
         if conv_id is None:
             raise make_error("NOT_FOUND", "会话缺少 id")
         self._call_api("toggle_pin_conversation", str(conv_id), bool(pinned))
@@ -1618,16 +1633,16 @@ class Runtime:
         data = dict(page.data or {})
         args = list(parsed.args)
         if len(args) < 2:
-            raise make_error("INVALID_COMMAND", "用法：m remove <n>")
-        target = args[1]
-        index = int(target) if str(target).isdigit() else 0
+            raise make_error("INVALID_COMMAND", "用法：m remove <用户id>")
+        target = str(args[1])
         if data.get("view") == "friends":
             rows = self._page_has_list(page, "friends")
             if not rows:
                 rows = self._rows(self._call_api("list_friends"))
-            if not (1 <= index <= len(rows)):
-                raise make_error("NOT_FOUND", f"没有第 {target} 个好友")
-            user = rows[index - 1].get("user") if isinstance(rows[index - 1].get("user"), dict) else rows[index - 1]
+            row = next((r for r in rows if str((r.get("user") if isinstance(r.get("user"), dict) else r).get("id") or "") == target), None)
+            if row is None:
+                raise make_error("NOT_FOUND", f"没有用户 {target} 的好友记录")
+            user = row.get("user") if isinstance(row.get("user"), dict) else row
             user_id = user.get("id") if isinstance(user, dict) else None
             if user_id is None:
                 raise make_error("NOT_FOUND", "好友缺少 user id")
@@ -1636,9 +1651,10 @@ class Runtime:
             return self._append_notice(result, "已删除好友")
         if data.get("view") == "messages":
             conversations = self._page_has_list(page, "conversations")
-            if not (1 <= index <= len(conversations)):
-                raise make_error("NOT_FOUND", f"没有第 {target} 个会话")
-            conv_id = conversations[index - 1].get("id")
+            row = next((r for r in conversations if str(r.get("open_id") or r.get("peer_user_id") or "") == target), None)
+            if row is None:
+                raise make_error("NOT_FOUND", f"没有用户 {target} 的私信会话")
+            conv_id = row.get("id")
             if conv_id is None:
                 raise make_error("NOT_FOUND", "会话缺少 id")
             self._call_api("hide_conversation", str(conv_id))
@@ -1662,7 +1678,7 @@ class Runtime:
                 if method == "list_requests":
                     # Web only renders incoming pending friend requests; the
                     # default API also returns sent/accepted history, which
-                    # shifts m accept <n> onto the wrong row.
+                    # shifts m accept <请求id> onto the wrong row.
                     envelope = self._call_api(
                         method, direction="incoming", status="pending"
                     )
@@ -1693,9 +1709,9 @@ class Runtime:
                 rows=rows,
                 badges=badges,
                 actions=[
-                    "m accept <n>",
-                    "m reject <n>",
-                    "m notice read <n>",
+                    "m accept <请求id>",
+                    "m reject <请求id>",
+                    "m notice read <请求id>",
                     "m 私信",
                     "b 返回",
                     "? 帮助",
@@ -1719,7 +1735,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["m accept <n>", "m reject <n>", "m notice read <n>", "m 私信", "b 返回", "? 帮助"],
+            ["m accept <请求id>", "m reject <请求id>", "m notice read <请求id>", "m 私信", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -1729,15 +1745,17 @@ class Runtime:
             raise make_error("INVALID_COMMAND", "当前页面不是认证消息页")
         args = list(parsed.args)
         if action in ("accept", "reject") and len(args) < 2:
-            raise make_error("INVALID_COMMAND", f"用法：m {action} <n>")
+            raise make_error("INVALID_COMMAND", f"用法：m {action} <请求id>")
         if action == "read" and len(args) < 3:
-            raise make_error("INVALID_COMMAND", "用法：m notice read <n>")
-        target = args[-1]
+            raise make_error("INVALID_COMMAND", "用法：m notice read <请求id>")
+        target = str(args[-1])
         rows = self._page_has_list(page, "requests")
-        index = int(target) if str(target).isdigit() else 0
-        if not (1 <= index <= len(rows)):
-            raise make_error("NOT_FOUND", f"没有第 {target} 条认证消息")
-        row = rows[index - 1]
+        row = next(
+            (item for item in rows if str(item.get("id") or item.get("request_id") or "") == target),
+            None,
+        )
+        if row is None:
+            raise make_error("NOT_FOUND", f"没有 id={target} 的认证消息")
         kind = str(row.get("kind") or row.get("request_type") or row.get("type") or "friend")
         request_id = row.get("id") or row.get("request_id")
         if request_id is None:
@@ -1771,7 +1789,7 @@ class Runtime:
             if len(parts) >= 2 and parts[0] == "group":
                 conv_id = parts[1]
         if not conv_id:
-            raise make_error("INVALID_COMMAND", "当前页面不是群页；先 gr open <n> 进入群")
+            raise make_error("INVALID_COMMAND", "当前页面不是群页；先 gr open <群id> 进入群")
         if not conv:
             conv = self._conversation_detail(str(conv_id))
         if self._conv_type(conv) != "group":
@@ -1779,7 +1797,7 @@ class Runtime:
         return str(conv_id), conv
 
     def _group_hint_line(self) -> str:
-        return "切换：群切换 gr · 子群切换 gr subgroup <n> · 群页切换 gr tab <tab>"
+        return "切换：群切换 gr · 子群切换 gr subgroup <id> · 群页切换 gr tab <tab>"
 
     def _add_group_hints(self, page: Page) -> Page:
         """Ensure exactly one page-level switch block.
@@ -1800,7 +1818,7 @@ class Runtime:
         footer.extend(
             [
                 "群切换 gr",
-                "子群切换 gr subgroup <n>",
+                "子群切换 gr subgroup <id>",
                 "群页切换 gr tab <tab>",
             ]
         )
@@ -2023,7 +2041,7 @@ class Runtime:
             self._call_api("create_subgroup", conv_id, str(name))
             return self._group_info_page(conv_id, parsed, f"已创建子群「{name}」")
         if len(parsed.args) < 3:
-            raise make_error("INVALID_COMMAND", f"用法：gr subgroup {keyword} <n|id> ...")
+            raise make_error("INVALID_COMMAND", f"用法：gr subgroup {keyword} <子群id> ...")
         index = self._subgroup_index(subgroups, parsed.args[2])
         subgroup = subgroups[index - 1]
         subgroup_id = subgroup.get("id")
@@ -2032,7 +2050,7 @@ class Runtime:
         if keyword == "rename":
             name = parsed.options.get("name") or (parsed.args[3] if len(parsed.args) > 3 else "")
             if not name:
-                raise make_error("INVALID_COMMAND", "用法：gr subgroup rename <n|id> <名称>")
+                raise make_error("INVALID_COMMAND", "用法：gr subgroup rename <子群id> <名称>")
             self._call_api("update_subgroup", conv_id, subgroup_id, name=str(name))
             return self._group_info_page(conv_id, parsed, f"子群已重命名为「{name}」")
         if keyword == "mute":
@@ -2047,14 +2065,10 @@ class Runtime:
 
     def _subgroup_index(self, subgroups: list[dict], target: Any) -> int:
         text = str(target if target is not None else "").strip()
-        if text.isdigit():
-            index = int(text)
-            if 1 <= index <= len(subgroups):
-                return index
         for pos, subgroup in enumerate(subgroups, start=1):
-            if str(subgroup.get("id")) == text or str(subgroup.get("name") or "") == text:
+            if str(subgroup.get("id")) == text:
                 return pos
-        raise make_error("NOT_FOUND", f"没有第 {target} 个子群")
+        raise make_error("NOT_FOUND", f"没有子群 id={target}")
 
     def _open_group_subgroup(self, parsed: ParsedCommand, target: Any) -> Page:
         conv_id, conv = self._current_group_context()
@@ -2066,17 +2080,12 @@ class Runtime:
         if not subgroups:
             raise make_error("NOT_FOUND", "当前群没有子群")
         text = str(target if target is not None else "").strip()
-        index = 0
-        if text.isdigit():
-            index = int(text)
-        else:
-            for pos, subgroup in enumerate(subgroups, start=1):
-                if str(subgroup.get("id")) == text or str(subgroup.get("name") or "") == text:
-                    index = pos
-                    break
-        if not (1 <= index <= len(subgroups)):
-            raise make_error("NOT_FOUND", f"没有第 {target} 个子群")
-        subgroup = subgroups[index - 1]
+        subgroup = next(
+            (row for row in subgroups if str(row.get("id")) == text),
+            None,
+        )
+        if subgroup is None:
+            raise make_error("NOT_FOUND", f"没有子群 id={target}")
         subgroup_id = subgroup.get("id")
         if subgroup_id is None:
             raise make_error("NOT_FOUND", "子群缺少 id")
@@ -2094,7 +2103,7 @@ class Runtime:
         result.data = dict(result.data or {})
         result.data["tab"] = "chat"
         result.data["subgroup_id"] = subgroup_id
-        result.data["refresh_command"] = f"gr subgroup {index}"
+        result.data["refresh_command"] = f"gr subgroup {subgroup_id}"
         result = self._add_group_hints(result)
         return self._navigate(result)
 
@@ -2214,14 +2223,14 @@ class Runtime:
                     "gr members <id>",
                     "gr subgroups <id>",
                     "gr policy public|application",
-                    "gr role <成员序号> <admin|member>",
-                    "gr kick <成员序号>",
-                    "gr transfer <成员序号>",
+                    "gr role <用户id> <admin|member>",
+                    "gr kick <用户id>",
+                    "gr transfer <用户id>",
                 ],
             )
             page = self._add_page_footer_hint(
                 page,
-                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员序号> <角色> · gr kick <成员序号> · gr transfer <成员序号> · gr leave · gr dissolve <id>",
+                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <用户id> <角色> · gr kick <用户id> · gr transfer <用户id> · gr leave · gr dissolve <id>",
             )
             page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL> | --avatar-image <路径>")
         return self._navigate(page)
@@ -2304,7 +2313,7 @@ class Runtime:
         sub = args[0] if args else ""
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：v open <n|id>")
+                raise make_error("INVALID_COMMAND", "用法：v open <id>")
             return self._open_voice_room(args[1], parsed)
         if sub in ("members", "text", "image", "leave", "rejoin", "kick", "transfer"):
             return self._voice_room_action(parsed, sub)
@@ -2321,7 +2330,7 @@ class Runtime:
         if sub and sub not in self.VOICE_FILTERS:
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：v [--filter all|public|friends|active|mine] | v open <n> | "
+                "用法：v [--filter all|public|friends|active|mine] | v open <id> | "
                 "v members|text|image|leave|rejoin|create|delete|kick|transfer|studio",
             )
         filter_name = self._filter_value(parsed, self.VOICE_FILTERS)
@@ -2360,7 +2369,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["v open <n>", "v create", "v studio", "v mine", "n 下一页", "b 返回", "? 帮助"],
+            ["v open <id>", "v create", "v studio", "v mine", "n 下一页", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -2576,7 +2585,7 @@ class Runtime:
         else:
             room_id = ""
         if not room_id:
-            raise make_error("INVALID_COMMAND", "用法：v delete <n|id>")
+            raise make_error("INVALID_COMMAND", "用法：v delete <id>")
         self._call_api("delete_voice_room", room_id)
         result = self._voice_hub(parsed, "mine")
         return self._append_notice(result, "语音房已删除")
@@ -2623,7 +2632,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["v open <n>", "v create", "v delete <n>", "b 返回", "? 帮助"],
+            ["v open <id>", "v create", "v delete <id>", "b 返回", "? 帮助"],
         )
         if self._last_error and self._last_error[1] and not rows:
             page = self._append_notice(page, "我的语音房加载失败")
@@ -2637,7 +2646,7 @@ class Runtime:
         sub = args[0] if args else ""
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：l open <n|id>")
+                raise make_error("INVALID_COMMAND", "用法：l open <id>")
             return self._open_live_room(args[1], parsed)
         if sub in ("status", "viewers", "danmaku", "next", "prev", "start", "stop", "edit", "delete", "addresses"):
             return self._live_room_action(parsed, sub)
@@ -2652,7 +2661,7 @@ class Runtime:
         if sub and sub not in self.LIVE_FILTERS:
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：l [--filter all|live|public|friends|idle|mine] | l open <n> | "
+                "用法：l [--filter all|live|public|friends|idle|mine] | l open <id> | "
                 "l status|viewers|danmaku|next|prev|create|start|stop|edit|delete|addresses|studio",
             )
         filter_name = self._filter_value(parsed, self.LIVE_FILTERS)
@@ -2686,7 +2695,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["l open <n>", "l create --title <标题>", "l studio", "n 下一页", "b 返回", "? 帮助"],
+            ["l open <id>", "l create --title <标题>", "l studio", "n 下一页", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -2781,7 +2790,7 @@ class Runtime:
             rows = self._page_has_list(page, "rooms")
             target = parsed.args[1] if len(parsed.args) > 1 else ""
             if not target:
-                raise make_error("INVALID_COMMAND", f"用法：l {action} <n|id>")
+                raise make_error("INVALID_COMMAND", f"用法：l {action} <id>")
             room_id = self._resolve_list_target(target, rows, "直播间")
             if action == "addresses":
                 return self._live_addresses(parsed, room_id)
@@ -2799,7 +2808,7 @@ class Runtime:
                 if key in parsed.options
             }
             if not payload:
-                raise make_error("INVALID_COMMAND", "用法：l edit <n> --title <标题>")
+                raise make_error("INVALID_COMMAND", "用法：l edit <id> --title <标题>")
             self._call_api("update_live_room", room_id, payload)
             result = self._live_studio(parsed)
             return self._append_notice(result, "直播间已更新")
@@ -2809,7 +2818,7 @@ class Runtime:
                 self._id_of(rows[0]) if rows else ""
             )
             if not target:
-                raise make_error("INVALID_COMMAND", "用法：l delete <n|id>")
+                raise make_error("INVALID_COMMAND", "用法：l delete <id>")
             room_id = self._resolve_list_target(target, rows, "直播间")
             self._call_api("delete_live_room", room_id)
             result = self._live_studio(parsed)
@@ -2908,7 +2917,7 @@ class Runtime:
             header=["流地址（仅元数据）", "推流/播放地址已脱敏，不写入 Page"],
             rows=rows,
             badges=badges,
-            actions=["l open <n>", "b 返回", "r 刷新", "? 帮助"],
+            actions=["l open <id>", "b 返回", "r 刷新", "? 帮助"],
             empty="没有可显示的流地址",
             data={
                 "view": "live_addresses",
@@ -2983,7 +2992,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["l create --title <标题>", "l open <n>", "l start <n>", "l stop <n>", "l delete <n>", "b 返回", "? 帮助"],
+            ["l create --title <标题>", "l open <id>", "l start <id>", "l stop <id>", "l delete <id>", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -2995,7 +3004,7 @@ class Runtime:
         sub = args[0] if args else ""
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：p open <n|id>")
+                raise make_error("INVALID_COMMAND", "用法：p open <id>")
             return self._open_post(args[1], parsed)
         if sub == "mine":
             return self._posts_for(parsed, scope="mine", owner=self._current_user_id(), filter_name="mine", route="/posts/mine", view="posts_mine", title="帖子 · 我的")
@@ -3022,7 +3031,7 @@ class Runtime:
         if sub and sub not in self.POST_FILTERS:
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：p [--filter all|hot|public|friends|mine] | p open <n> | "
+                "用法：p [--filter all|hot|public|friends|mine] | p open <id> | "
                 "p mine|user <id>|create|edit|delete|comment|reply",
             )
         filter_name = self._filter_value(parsed, self.POST_FILTERS)
@@ -3136,7 +3145,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["p open <n>", "p create --title <标题> --content <正文>", "p mine", "n 下一页", "b 返回", "? 帮助"],
+            ["p open <id>", "p create --title <标题> --content <正文>", "p mine", "n 下一页", "b 返回", "? 帮助"],
         )
         return self._navigate(page)
 
@@ -3326,20 +3335,15 @@ class Runtime:
     def _post_comment_delete(self, parsed: ParsedCommand) -> Page:
         post_id, _ = self._current_post()
         if len(parsed.args) < 2:
-            raise make_error("INVALID_COMMAND", "用法：p del-comment <n>")
+            raise make_error("INVALID_COMMAND", "用法：p del-comment <评论id>")
         comments = self._page_has_list(self._state.current, "comments")
         target = str(parsed.args[1])
-        index = int(target) if target.isdigit() else 0
-        comment = None
-        # Visible "#id" wins; numeric row index remains a fallback.
-        for row in comments:
-            if str(row.get("id") or row.get("comment_id") or "") == target:
-                comment = row
-                break
-        if comment is None and 1 <= index <= len(comments):
-            comment = comments[index - 1]
+        comment = next(
+            (row for row in comments if str(row.get("id") or row.get("comment_id") or "") == target),
+            None,
+        )
         if comment is None:
-            raise make_error("NOT_FOUND", f"没有第 {target} 条评论")
+            raise make_error("NOT_FOUND", f"没有评论 id={target}")
         comment_id = comment.get("id") or comment.get("comment_id")
         if comment_id is None:
             raise make_error("NOT_FOUND", "评论缺少 id")
@@ -3351,24 +3355,17 @@ class Runtime:
         args = list(parsed.args)
         if reply:
             if len(args) < 3 and "content" not in parsed.options:
-                return self._append_notice(copy.deepcopy(self._state.current), "用法：p reply <评论id|n> <内容>")
+                return self._append_notice(copy.deepcopy(self._state.current), "用法：p reply <评论id> <内容>")
             reply_token = str(args[1])
             comments = self._page_has_list(self._state.current, "comments")
             reply_to = reply_token
-            # Prefer the visible "#comment_id"; fall back to the 1-based row
-            # index for backward compatibility.
             for comment in comments:
                 comment_id = comment.get("id") or comment.get("comment_id")
                 if comment_id is not None and str(comment_id) == reply_token:
                     reply_to = str(comment_id)
                     break
             else:
-                if reply_token.isdigit() and 1 <= int(reply_token) <= len(comments):
-                    resolved = comments[int(reply_token) - 1]
-                    comment_id = resolved.get("id") or resolved.get("comment_id")
-                    if comment_id is None:
-                        raise make_error("NOT_FOUND", "回复的评论缺少 id")
-                    reply_to = str(comment_id)
+                raise make_error("NOT_FOUND", f"没有评论 id={reply_token}")
             content = parsed.options.get("content") or " ".join(args[2:])
         else:
             content = parsed.options.get("content") or " ".join(args[1:])
@@ -3398,7 +3395,7 @@ class Runtime:
         sub = args[0] if args else ""
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：g open <n|id>")
+                raise make_error("INVALID_COMMAND", "用法：g open <id>")
             return self._open_game_room(args[1], parsed)
         if sub == "join":
             return self._game_join(parsed)
@@ -3413,7 +3410,7 @@ class Runtime:
         if sub and sub not in self.GAME_FILTERS:
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：g [--filter all|public|friends|mine|waiting|playing] | g open <n> | "
+                "用法：g [--filter all|public|friends|mine|waiting|playing] | g open <id> | "
                 "g create|leave|members|kick|transfer|delete",
             )
         filter_name = self._filter_value(parsed, self.GAME_FILTERS)
@@ -3447,7 +3444,7 @@ class Runtime:
         page.actions = [
             action for action in self._with_actions(
                 page,
-                ["g open <n>", "g create --name <名称>", "n 下一页", "b 返回", "? 帮助"],
+                ["g open <id>", "g create --name <名称>", "n 下一页", "b 返回", "? 帮助"],
             )
             if not str(action).startswith("g members")
         ]
@@ -3477,7 +3474,7 @@ class Runtime:
         else:
             target = ""
         if not target:
-            raise make_error("INVALID_COMMAND", "用法：g join <n|id>")
+            raise make_error("INVALID_COMMAND", "用法：g join <id>")
         rows = self._page_has_list(page, "rooms")
         room_id = self._resolve_open_target(target, rows)
         self._call_api("join_game", room_id)
@@ -3532,7 +3529,7 @@ class Runtime:
             return self._append_notice(result, "已离开桌游室")
         if action in ("kick", "transfer"):
             if len(parsed.args) < 2:
-                raise make_error("INVALID_COMMAND", f"用法：g {action} <n|user>")
+                raise make_error("INVALID_COMMAND", f"用法：g {action} <用户id>")
             members = self._page_has_list(self._state.current, "members")
             user_id = self._resolve_member_id(members, parsed.args[1])
             self._call_api("kick_game" if action == "kick" else "transfer_game", room_id, user_id)
@@ -3576,24 +3573,13 @@ class Runtime:
 
     def _resolve_member_id(self, members: list[dict], target: Any) -> str:
         text = str(target if target is not None else "").strip()
-        if text.isdigit():
-            index = int(text)
-            if 1 <= index <= len(members):
-                row = members[index - 1]
-                user = row.get("user") if isinstance(row.get("user"), dict) else row
-                value = user.get("id") if isinstance(user, dict) else None
-                if value is not None:
-                    return str(value)
-            if text:
-                return text
         for row in members:
             user = row.get("user") if isinstance(row.get("user"), dict) else row
             if not isinstance(user, dict):
                 continue
-            names = {str(user.get("id") or ""), str(user.get("username") or ""), str(user.get("nickname") or "")}
-            if text in names:
+            if str(user.get("id") or "") == text:
                 return str(user.get("id"))
-        return text
+        raise make_error("NOT_FOUND", f"成员用户 id={target} 不在当前列表")
 
     # ------------------------------------------------------------------
     # Phase 2: search
@@ -3608,7 +3594,7 @@ class Runtime:
             return self._search_page("", {}, "all")
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：s open <n>")
+                raise make_error("INVALID_COMMAND", "用法：s open <结果id>")
             return self._open_search_result(args[1], parsed)
         if sub == "next":
             return self._search_next(parsed)
@@ -3686,7 +3672,7 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["s <关键词>", "s open <n>", "s next", "s --history", "b 返回", "? 帮助"],
+            ["s <关键词>", "s open <结果id>", "s next", "s --history", "b 返回", "? 帮助"],
         )
         if notice:
             page = self._append_notice(page, notice)
@@ -3695,11 +3681,16 @@ class Runtime:
     def _open_search_result(self, target: Any, parsed: ParsedCommand) -> Page:
         page = self._state.current
         data = dict(page.data or {}) if page is not None else {}
-        index = int(target) if str(target).isdigit() else 0
+        target_id = str(target)
         flat = list(data.get("result_index") or [])
-        if not (1 <= index <= len(flat)):
-            raise make_error("NOT_FOUND", f"没有第 {target} 个搜索结果")
-        entry = flat[index - 1]
+        entry = None
+        for row in flat:
+            item = row.get("item") if isinstance(row.get("item"), dict) else {}
+            if str(self._id_of(item) or row.get("id") or "") == target_id:
+                entry = row
+                break
+        if entry is None:
+            raise make_error("NOT_FOUND", f"没有 id={target} 的搜索结果")
         type_name = str(entry.get("type") or "").lower()
         item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
         item_id = self._id_of(item)
@@ -4094,6 +4085,51 @@ class Runtime:
         )
         return self._navigate(page)
 
+    def _peer_user_id(self, conversation: dict) -> str:
+        """Immutable user primary key for a private conversation."""
+        peer = conversation.get("peer")
+        if isinstance(peer, dict) and peer.get("id") is not None:
+            return str(peer["id"])
+        me = str(self._current_user_id() or "")
+        for member in conversation.get("members") or []:
+            user = member.get("user") if isinstance(member, dict) else member
+            if isinstance(user, dict) and user.get("id") is not None:
+                candidate = str(user["id"])
+                if candidate != me:
+                    return candidate
+        for key in ("peer_user_id", "user_id", "open_id"):
+            value = conversation.get(key)
+            if value is not None and str(value) != "":
+                return str(value)
+        return ""
+
+    def _open_chats_target(self, target: Any, parsed: ParsedCommand) -> Page:
+        """Open a private chat by the peer's user primary key."""
+        user_id = str(target or "").strip()
+        if not user_id:
+            raise make_error("INVALID_COMMAND", "缺少用户 id")
+        page = self._open_private_with_user(user_id, parsed)
+        args = list(parsed.args)
+        msg_type = args[2].lower() if len(args) > 2 else ""
+        content = " ".join(str(x) for x in args[3:]).strip()
+        if not msg_type:
+            return page
+        if not content:
+            raise make_error("INVALID_COMMAND", msg_type + " 消息缺少内容")
+        if msg_type == "text":
+            return self._send_text_on_page(page, content)
+        if msg_type == "image":
+            uploaded = self.client.upload_image(content)
+            media_id = self._extract_media_id(uploaded)
+            if not media_id:
+                raise MediaError("图片上传未返回 media_id")
+            payload: dict[str, Any] = {
+                "segments": [{"type": "image", "media_id": str(media_id)}],
+                "idempotency_key": uuid.uuid4().hex,
+            }
+            return self._send_payload_on_page(page, payload)
+        raise make_error("UNSUPPORTED", "暂不支持消息类型：" + msg_type)
+
     def _open_private_with_user(self, user_id: str, parsed: ParsedCommand) -> Page:
         conversations = self._list_conversations("private")
         for conv in conversations:
@@ -4126,14 +4162,14 @@ class Runtime:
             return self._favorite_add(parsed)
         if sub == "open":
             if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：fav open <n>")
+                raise make_error("INVALID_COMMAND", "用法：fav open <id>")
             return self._open_favorite(args[1], parsed)
         if sub == "remove":
             return self._favorite_remove(parsed)
         if sub and sub not in self.FAVORITE_TYPES:
             raise make_error(
                 "INVALID_COMMAND",
-                "用法：fav [--type all|message|post|live|voice|game] | fav open <n> | fav remove <n>",
+                "用法：fav [--type all|message|post|live|voice|game] | fav open <id> | fav remove <收藏id>",
             )
         return self._favorites_hub(parsed, type_filter)
 
@@ -4301,17 +4337,25 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["fav add <type> <id>", "fav open <n>", "fav remove <n>", "n 下一页", "b 返回", "? 帮助"],
+            ["fav add <type> <id>", "fav open <id>", "fav remove <收藏id>", "n 下一页", "b 返回", "? 帮助"],
         )
         page = self._add_page_footer_hint(page, "添加收藏: fav add <type> <id>")
         return self._navigate(page)
 
     def _favorite_entry(self, target: Any, page: Page | None) -> dict:
         items = self._page_has_list(page, "items") if page is not None else []
-        index = int(target) if str(target).isdigit() else 0
-        if not (1 <= index <= len(items)):
-            raise make_error("NOT_FOUND", f"没有第 {target} 个收藏")
-        return items[index - 1]
+        target_id = str(target)
+        for item in items:
+            target_obj = item.get("target") if isinstance(item.get("target"), dict) else item
+            keys = (
+                item.get("id"),
+                item.get("favorite_id"),
+                self._id_of(target_obj),
+                item.get("target_id"),
+            )
+            if any(value is not None and str(value) == target_id for value in keys):
+                return item
+        raise make_error("NOT_FOUND", f"没有 id={target} 的收藏")
 
     def _open_favorite(self, target: Any, parsed: ParsedCommand) -> Page:
         page = self._state.current
@@ -4340,7 +4384,7 @@ class Runtime:
             raise make_error("INVALID_COMMAND", "当前页面不是收藏页")
         args = list(parsed.args)
         if len(args) < 2:
-            raise make_error("INVALID_COMMAND", "用法：fav remove <n>")
+            raise make_error("INVALID_COMMAND", "用法：fav remove <收藏id>")
         item = self._favorite_entry(args[1], page)
         favorite_id = item.get("id") or item.get("favorite_id")
         type_name = str(item.get("type") or item.get("favorite_type") or item.get("target_type") or "")
@@ -4588,7 +4632,7 @@ class Runtime:
         if data.get("conv_type") != "group":
             raise make_error("INVALID_COMMAND", "只有群聊支持 @ 提及")
         if not parsed.args:
-            raise make_error("INVALID_COMMAND", "用法：mention <成员> <内容>")
+            raise make_error("INVALID_COMMAND", "用法：mention <用户id> <内容>")
         target = parsed.args[0]
         content = (parsed.options.get("text") or " ".join(parsed.args[1:])).strip()
         conv_id = str(data.get("conv_id") or "")
@@ -4973,20 +5017,12 @@ class Runtime:
 
         if target.isdigit():
             rows = self._rows_for(expected_kind)
-            # Web semantics: an explicit backend id wins when a row with that
-            # id is visible (e.g. seeded group id 20); otherwise numeric is a
-            # current-list index.
             for row in rows:
                 if str(row.get("id")) == target:
                     return self._conversation_detail(target, fallback=row)
-            index = int(target)
-            if 1 <= index <= len(rows):
-                row = rows[index - 1]
-                return self._conversation_detail(str(row.get("id")), fallback=row)
-            try:
-                return self._conversation_detail(target)
-            except Exception:
-                raise make_error("NOT_FOUND", f"没有第 {index} 个会话")
+            # No row-index fallback: a numeric target is the immutable
+            # conversation id, even when it is outside the current page.
+            return self._conversation_detail(target)
 
         alias = None
         if len(target) >= 2 and target[0].lower() in ("c", "g") and target[1:].isdigit():

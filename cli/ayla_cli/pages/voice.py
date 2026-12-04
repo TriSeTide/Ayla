@@ -200,7 +200,8 @@ def _hub_row(index: int, room: dict[str, Any], width: int) -> str:
     dot = "●" if members > 0 else "○"
     owner = _owner_name(room)
     labels = _visibility_labels(room)
-    segments = [f"{index:>2}. {dot} {name}"]
+    key = as_text(room.get("id")) or str(index)
+    segments = [f"{key:>2}. {dot} {name}"]
     tail_parts: list[str] = []
     if owner:
         tail_parts.append(owner)
@@ -282,7 +283,7 @@ def build_voice_hub(
         blocks.append(text_block("输入 v create 创建第一个语音房", indent="  "))
 
     actions = [
-        "v open <n>",
+        "v open <id>",
         "v create",
         "v all",
         "v studio",
@@ -449,7 +450,8 @@ def _studio_row(index: int, room: dict[str, Any], width: int) -> str:
     members = _member_count(room)
     labels = _visibility_labels(room)
     dot = "●" if members > 0 else "○"
-    parts = [f"{index:>2}. {dot} {name}", f"{members} 人"]
+    key = as_text(room.get("id")) or str(index)
+    parts = [f"{key:>2}. {dot} {name}", f"{members} 人"]
     if as_text(room.get("group_name")):
         parts.append(as_text(room.get("group_name")))
     if labels:
@@ -484,7 +486,7 @@ def build_voice_studio(
         blocks.append(text_block("你还没有创建语音房"))
         blocks.append(text_block("输入 v create 创建第一个语音房", indent="  "))
 
-    actions = ["v open <n>", "v create", "v delete <n>", "b 返回", "r"]
+    actions = ["v open <id>", "v create", "v delete <id>", "b 返回", "r"]
     footer = [f"共 {len(owned)} 个语音房 · {total_members} 人在聊 · r 刷新", NAV_HINT]
     data = {
         "view": "voice_studio",
@@ -592,7 +594,7 @@ def build_voice_room(
     else:
         actions = ["v rejoin", "v members", "b"]
     if can_view and is_owner and joined:
-        actions = actions[:-1] + ["v kick <n>", "v transfer <n>", "v delete", "b"]
+        actions = actions[:-1] + ["v kick <用户id>", "v transfer <用户id>", "v delete", "b"]
 
     footer = [
         f"房内消息 {len(message_list)} 条 · 显示最近 {min(len(message_list), WINDOW_LIMIT)} 条 · r 刷新",

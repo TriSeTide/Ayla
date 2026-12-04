@@ -180,7 +180,8 @@ def _hub_row(index: int, room: dict[str, Any], width: int) -> str:
     owner = _owner_name(room)
     label = _status_label(room)
     labels = _visibility_labels(room)
-    parts = [f"{index:>2}. {label} {title}"]
+    key = as_text(room.get("id")) or str(index)
+    parts = [f"{key:>2}. {label} {title}"]
     if owner:
         parts.append(owner)
     viewers = room.get("viewer_count")
@@ -225,7 +226,7 @@ def build_live_hub(
         blocks.append(text_block("输入 l create 发起第一场直播吧", indent="  "))
 
     actions = [
-        "l open <n>",
+        "l open <id>",
         "l create",
         "l all",
         "l studio",
@@ -559,7 +560,8 @@ def _studio_row(index: int, room: dict[str, Any], width: int) -> str:
     title = _title(room)
     label = _status_label(room)
     labels = _visibility_labels(room)
-    parts = [f"{index:>2}. {label} {title}"]
+    key = as_text(room.get("id")) or str(index)
+    parts = [f"{key:>2}. {label} {title}"]
     viewers = room.get("viewer_count")
     if isinstance(viewers, int):
         parts.append(f"{viewers} 人在看")
@@ -603,7 +605,7 @@ def build_live_studio(
         blocks.append(text_block("暂无直播间"))
         blocks.append(text_block("创建你的第一个直播间，开始推流吧", indent="  "))
 
-    actions = ["l create", "l start <n>", "l stop <n>", "l edit <n>", "l addresses <n>", "b"]
+    actions = ["l create", "l start <id>", "l stop <id>", "l edit <id>", "l addresses <id>", "b"]
     footer = [
         f"共 {len(owned)} 个直播间 · {live_count} 在播 · r 刷新",
         NAV_HINT,

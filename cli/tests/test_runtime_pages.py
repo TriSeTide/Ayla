@@ -784,7 +784,7 @@ def test_group_tabs_all_scenes(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         for tab in ("voice", "live", "posts", "games", "info"):
-            result = runtime.execute(f"gr open 1 {tab}")
+            result = runtime.execute(f"gr open g1 {tab}")
             assert result.ok, result.error
             page = result.page
             assert page.route == f"/group/g1/{tab}"
@@ -820,12 +820,12 @@ def test_group_switch_hints_are_visible(tmp_path):
     try:
         home = runtime.execute("h").page
         assert "群切换 gr" in home.text
-        assert "子群切换 gr subgroup <n>" in home.text
+        assert "子群切换 gr subgroup <id>" in home.text
         assert "群页切换 gr tab <tab>" in home.text
 
-        chat_page = runtime.execute("gr open 1 chat").page
+        chat_page = runtime.execute("gr open g1 chat").page
         assert "群切换 gr" in chat_page.text
-        assert "子群切换 gr subgroup <n>" in chat_page.text
+        assert "子群切换 gr subgroup <id>" in chat_page.text
         assert "群页切换 gr tab <tab>" in chat_page.text
     finally:
         runtime.close()
@@ -926,17 +926,17 @@ def test_default_group_does_not_leak_other_subgroup_messages(tmp_path):
     ]
     runtime, client, factory = make_runtime(tmp_path, client)
     try:
-        page = runtime.execute("gr open 1 chat").page
+        page = runtime.execute("gr open g1 chat").page
         assert page.data["subgroup_id"] == "sg1"
         assert "默认组消息" in page.text
         assert "夜谈子群消息" not in page.text
 
-        sub = runtime.execute("gr subgroup 2").page
+        sub = runtime.execute("gr subgroup sg2").page
         assert sub.data["subgroup_id"] == "sg2"
         assert "夜谈子群消息" in sub.text
         assert "默认组消息" not in sub.text
 
-        again = runtime.execute("gr open 1 chat").page
+        again = runtime.execute("gr open g1 chat").page
         assert again.data["subgroup_id"] == "sg1"
         assert "默认组消息" in again.text
         assert "夜谈子群消息" not in again.text
@@ -972,11 +972,11 @@ def test_group_management_commands_on_owner_group(tmp_path):
 
         runtime.execute("gr subgroup add 新子群")
         assert any(call[0] == "create_subgroup" for call in client.calls)
-        runtime.execute("gr subgroup rename 1 改名子群")
+        runtime.execute("gr subgroup rename s20a 改名子群")
         assert any(call[0] == "update_subgroup" and call[3] == "改名子群" for call in client.calls)
-        runtime.execute("gr subgroup mute 1")
+        runtime.execute("gr subgroup mute s20a")
         assert any(call[0] == "update_subgroup" and call[4] is True for call in client.calls)
-        runtime.execute("gr subgroup delete 1")
+        runtime.execute("gr subgroup delete s20a")
         assert any(call[0] == "delete_subgroup" for call in client.calls)
 
         left = runtime.execute("gr leave")
@@ -992,14 +992,14 @@ def test_group_management_commands_on_owner_group(tmp_path):
 def test_gr_subgroup_loads_that_subgroups_messages(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
-        runtime.execute("gr open 1 chat")
-        page = runtime.execute("gr subgroup 2").page
+        runtime.execute("gr open g1 chat")
+        page = runtime.execute("gr subgroup sg2").page
         assert page.route == "/group/g1/chat"
         assert page.data["subgroup_id"] == "sg2"
-        assert page.data["refresh_command"] == "gr subgroup 2"
+        assert page.data["refresh_command"] == "gr subgroup sg2"
         calls = [call for call in client.calls if call[0] == "list_messages"]
         assert calls and calls[-1][2] == "sg2"
-        assert "子群切换 gr subgroup <n>" in page.text
+        assert "子群切换 gr subgroup <id>" in page.text
     finally:
         runtime.close()
 
@@ -1027,7 +1027,7 @@ def test_invalid_open_and_detail_context_guards(tmp_path):
         assert not bad_edit.ok
         assert "p edit" in (bad_edit.error or "")
 
-        runtime.execute("p open 1")
+        runtime.execute("p open p1")
         missing_to = runtime.execute("p share")
         assert not missing_to.ok
         assert "p share --to" in (missing_to.error or "")
@@ -1048,7 +1048,7 @@ def test_posts_hub_has_no_next_action_when_has_more_false(tmp_path):
 def test_group_chat_page_has_tab_hint(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
-        page = runtime.execute("gr open 1 chat").page
+        page = runtime.execute("gr open g1 chat").page
         assert page.route == "/group/g1/chat"
         assert page.data["tab"] == "chat"
         assert any(a.startswith("gr open ") and a.endswith("<tab>") for a in page.actions)
@@ -1069,7 +1069,7 @@ def test_voice_hub_filters_and_room_commands(tmp_path):
         assert page.data["filter"] == "mine"
 
         runtime.execute("v")
-        page = runtime.execute("v open 1").page
+        page = runtime.execute("v open v1").page
         assert page.route == "/voice/v1"
         assert page.data["view"] == "voice_room"
         assert page.data["members"] and page.data["messages"]
@@ -1086,9 +1086,9 @@ def test_voice_hub_filters_and_room_commands(tmp_path):
         page = runtime.execute("v image a.png").page
         assert client.sent[-1][1]["segments"][-1]["type"] == "image"
 
-        runtime.execute("v kick 1")
+        runtime.execute("v kick u2")
         assert any(call[0] == "voice_member_action" and call[3] == "kick" for call in client.calls)
-        runtime.execute("v transfer 1")
+        runtime.execute("v transfer u2")
         assert any(call[0] == "voice_member_action" and call[3] == "transfer" for call in client.calls)
 
         runtime.execute("v leave")
@@ -1163,7 +1163,7 @@ def test_live_hub_room_and_actions(tmp_path):
     try:
         page = runtime.execute("l --filter live").page
         assert page.route == "/live"
-        page = runtime.execute("l open 1").page
+        page = runtime.execute("l open l1").page
         assert page.route == "/live/l1"
         assert page.data["view"] == "live_room"
 
@@ -1193,7 +1193,7 @@ def test_live_addresses_mask_stream_secret(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         runtime.execute("l")
-        runtime.execute("l open 1")
+        runtime.execute("l open l1")
         page = runtime.execute("l addresses").page
         assert page.route == "/live/l1/addresses"
         assert "live-secret" not in page.text
@@ -1210,12 +1210,12 @@ def test_live_create_studio_delete(tmp_path):
         assert page.route == "/live/l9"
         assert any(call[0] == "create_live_room" for call in client.calls)
         assert runtime.execute("l studio").page.route == "/live/studio"
-        start_page = runtime.execute("l start 1").page
+        start_page = runtime.execute("l start l9").page
         assert start_page.route == "/live/studio"
         assert any(call[0] == "start_live" for call in client.calls)
-        runtime.execute("l stop 1")
+        runtime.execute("l stop l9")
         assert any(call[0] == "stop_live" for call in client.calls)
-        assert runtime.execute("l addresses 1").page.route == "/live/l9/addresses"
+        assert runtime.execute("l addresses l9").page.route == "/live/l9/addresses"
         runtime.execute("l studio")
         page = runtime.execute("l delete").page
         assert page.route == "/live/studio"
@@ -1232,7 +1232,7 @@ def test_posts_hub_detail_comment_create_edit_delete(tmp_path):
     try:
         page = runtime.execute("p --filter hot").page
         assert page.route == "/posts"
-        page = runtime.execute("p open 1").page
+        page = runtime.execute("p open p1").page
         assert page.route == "/posts/p1"
         assert page.data["view"] == "post"
         assert any(call[0] == "record_post_view" for call in client.calls)
@@ -1247,10 +1247,10 @@ def test_posts_hub_detail_comment_create_edit_delete(tmp_path):
         runtime.execute("p reply cm1 同意")
         replies = [call for call in client.calls if call[0] == "create_comment"]
         assert replies[-1][2].get("reply_to") == "cm1"
-        runtime.execute("p reply 1 再次")
+        runtime.execute("p reply cm1 再次")
         replies = [call for call in client.calls if call[0] == "create_comment"]
         assert replies[-1][2].get("reply_to") == "cm1"
-        runtime.execute("p del-comment 1")
+        runtime.execute("p del-comment cm1")
         assert any(call[0] == "delete_comment" and call[2] == "cm1" for call in client.calls)
 
         page = runtime.execute("p create --title 新帖 --content 正文").page
@@ -1287,14 +1287,14 @@ def test_games_hub_room_and_owner_actions(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         assert runtime.execute("g --filter waiting").page.route == "/games"
-        page = runtime.execute("g open 1").page
+        page = runtime.execute("g open gm1").page
         assert page.route == "/games/gm1"
         runtime.execute("g join")
         assert any(call[0] == "join_game" and call[1] == "gm1" for call in client.calls)
         runtime.execute("g members")
-        runtime.execute("g kick 1")
+        runtime.execute("g kick u2")
         assert any(call[0] == "kick_game" for call in client.calls)
-        runtime.execute("g transfer 1")
+        runtime.execute("g transfer u2")
         assert any(call[0] == "transfer_game" for call in client.calls)
         page = runtime.execute("g create --name 新桌游").page
         assert page.route == "/games/gm9"
@@ -1302,7 +1302,7 @@ def test_games_hub_room_and_owner_actions(tmp_path):
         assert page.data["room"].get("is_member") is True
         page = runtime.execute("g leave").page
         assert page.route == "/games"
-        runtime.execute("g open 1")
+        runtime.execute("g open gm1")
         page = runtime.execute("g delete --yes").page
         assert page.route == "/games"
         assert any(call[0] == "delete_game" for call in client.calls)
@@ -1321,19 +1321,19 @@ def test_message_center_tabs_and_request_actions(tmp_path):
         page = runtime.execute("m friends").page
         assert page.route == "/messages/friends"
         assert page.data["tab_line"] == "消息  私信  [好友]  认证"
-        runtime.execute("m remove 1")
+        runtime.execute("m remove u2")
         assert any(call[0] == "delete_friend" for call in client.calls)
         page = runtime.execute("m requests").page
         assert page.route == "/messages/requests"
         assert page.data["tab_line"] == "消息  私信  好友  [认证]"
-        runtime.execute("m accept 1")
+        runtime.execute("m accept r1")
         assert ("action_request", "friend", "r1", "accept") in [
             tuple(str(part) for part in call) for call in client.calls
         ]
-        runtime.execute("m reject 1")
-        runtime.execute("m notice read 1")
+        runtime.execute("m reject r1")
+        runtime.execute("m notice read j1")
         assert any(call[0] == "action_request" and call[3] == "read" for call in client.calls)
-        assert runtime.execute("m open 1").page.route == "/chat/c1"
+        assert runtime.execute("m open u2").page.route == "/chat/c1"
     finally:
         runtime.close()
 
@@ -1349,9 +1349,9 @@ def test_search_query_history_clear_and_open(tmp_path):
         assert page.data["query"] == "天气"
         assert page.data["result_index"]
         assert "天气" in page.data["history"]
-        assert runtime.execute("s open 1").page.route == "/user/u2"
+        assert runtime.execute("s open u2").page.route == "/user/u2"
         runtime.execute("s 天气")
-        assert runtime.execute("s open 2").page.route == "/posts/p1"
+        assert runtime.execute("s open p1").page.route == "/posts/p1"
         page = runtime.execute("s --history").page
         assert page.data["query"] == ""
         page = runtime.execute("s --clear-history").page
@@ -1432,7 +1432,7 @@ def test_favorites_add_and_current_target_actions(tmp_path):
         assert any(call[0] == "add_favorite" and call[1] == "post" and call[2] == "p1" for call in client.calls)
 
         runtime.execute("p")
-        runtime.execute("p open 1")
+        runtime.execute("p open p1")
         post_page = runtime.execute("p fav").page
         assert any(call[0] == "add_favorite" and call[1] == "post" for call in client.calls)
         assert "收藏: p fav" in post_page.text
@@ -1457,9 +1457,9 @@ def test_favorites_open_and_remove(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         assert runtime.execute("fav").page.route == "/favorites"
-        assert runtime.execute("fav open 1").page.route == "/chat/c1"
+        assert runtime.execute("fav open fav1").page.route == "/chat/c1"
         runtime.execute("fav")
-        page = runtime.execute("fav remove 1").page
+        page = runtime.execute("fav remove fav1").page
         assert page.route == "/favorites"
         assert any(call[0] == "remove_favorite" for call in client.calls)
     finally:
@@ -1480,7 +1480,7 @@ def test_latest_and_top_commands(tmp_path):
         assert parse("/top").name == "top"
 
         runtime.execute("m")
-        runtime.execute("m open 1")
+        runtime.execute("m open u2")
         latest = runtime.execute("e").page
         assert [row["seq"] for row in latest.data["messages"]] == list(range(21, 41))
         assert latest.data.get("at_latest") is True
@@ -1530,9 +1530,9 @@ def test_every_advertised_action_token_is_a_command(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         commands = [
-            "h", "gr", "gr open 1 chat", "gr open 1 voice", "gr open 1 info",
-            "v", "v open 1", "l", "l open 1", "l studio", "p", "p open 1",
-            "p mine", "p user u2", "g", "g open 1", "m", "m friends",
+            "h", "gr", "gr open g1 chat", "gr open g1 voice", "gr open g1 info",
+            "v", "v open v1", "l", "l open l1", "l studio", "p", "p open p1",
+            "p mine", "p user u2", "g", "g open gm1", "m", "m friends",
             "m requests", "s 天气", "me", "me edit", "me status", "fav",
         ]
         for command in commands:
@@ -1578,7 +1578,7 @@ def test_refresh_uses_page_refresh_command(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
         runtime.execute("v")
-        runtime.execute("v open 1")
+        runtime.execute("v open v1")
         before = len(factory.calls)
         page = runtime.execute("r").page
         assert page.route == "/voice/v1"
@@ -1656,7 +1656,7 @@ def test_chat_ws_resumes_after_reconnect_and_consumes_subscribed_seq(tmp_path):
         tmp_path, ws_factory=lambda on_event: fake_ws
     )
     try:
-        runtime.execute("m open 1")
+        runtime.execute("m open u2")
         runtime.ws_bridge.handle_status("online")
         assert not fake_ws.resumed
 
@@ -1742,7 +1742,7 @@ def test_ws_bridge_favorite_and_live_events(tmp_path, capsys):
     runtime.add_change_listener(lambda payload: payloads.append(payload))
     try:
         runtime.execute("l")
-        runtime.execute("l open 1")
+        runtime.execute("l open l1")
         runtime._on_ws_event(
             {"type": "danmaku", "channel_id": "l1", "content": "来了", "id": "d9"}
         )

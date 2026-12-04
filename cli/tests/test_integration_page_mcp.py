@@ -112,7 +112,7 @@ def test_page_with_image_becomes_text_plus_image_block(tmp_path: Path) -> None:
         clock=lambda: "12:00:00",
     )
     try:
-        result = runtime.execute("/chats open c1")
+        result = runtime.execute("/chats open u2")
         assert result.ok, result.error
         page = runtime.read()
         assert page.route.endswith("/c1") or "c1" in page.route

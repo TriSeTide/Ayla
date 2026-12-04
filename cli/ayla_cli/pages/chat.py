@@ -55,7 +55,7 @@ def group_navigation_hints() -> list[str]:
     """Short, slash-free hints for group / subgroup / tab switching."""
     return [
         "群切换 gr",
-        "子群切换 gr subgroup <n>",
+        "子群切换 gr subgroup <id>",
         "群页切换 gr tab <tab>",
     ]
 
@@ -282,10 +282,11 @@ def _subgroups_line(conv: dict[str, Any], subgroups: list[dict[str, Any]]) -> st
         unread = as_int(subgroup.get("unread_count"))
         dot = "●" if unread > 0 else "○"
         is_active = active is not None and as_text(subgroup.get("id")) == as_text(active.get("id"))
-        # The command is gr subgroup <n>, so every label carries its 1-based
+        # The command is gr subgroup <id>, so every label carries its 1-based
         # index.  Keep the active subgroup bracketed.
         name_text = f"[{name}]" if is_active else name
-        label = f"{index}.{name_text} {dot}{unread}"
+        key = as_text(subgroup.get("id")) or str(index)
+        label = f"{key}.{name_text} {dot}{unread}"
         if subgroup.get("muted"):
             label += "·禁言"
         parts.append(label)
@@ -404,7 +405,7 @@ def build_group_chat(
                 "text 文本",
                 "mixed 图文",
 
-                "mention <成员> <内容>",
+                "mention <用户id> <内容>",
                 "reply 引用",
                 "recall 撤回",
                 "poke 戳一戳",

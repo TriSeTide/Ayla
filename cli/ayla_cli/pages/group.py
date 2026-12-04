@@ -144,17 +144,19 @@ def _meta_line(parts: Iterable[Any]) -> str:
 
 def _voice_row(index: int, room: dict[str, Any], width: int) -> str:
     name = as_text(room.get("name")) or "未命名语音房"
+    key = as_text(room.get("id")) or str(index)
     count = as_int(room.get("member_count"))
     mine = " · 我在" if room.get("mine") else ""
     visibility = {"public": "公开", "friends": "好友", "group": "群内"}.get(
         as_text(room.get("visibility")), ""
     )
-    line = f"{index:>2}. {name}{mine}   {_meta_line([f'{count} 人', '房主 ' + _owner_name(room), visibility])}"
+    line = f"{key:>2}. {name}{mine}   {_meta_line([f'{count} 人', '房主 ' + _owner_name(room), visibility])}"
     return truncate_display(line, max(20, width))
 
 
 def _live_row(index: int, room: dict[str, Any], width: int) -> str:
     title = as_text(room.get("title")) or "未命名直播间"
+    key = as_text(room.get("id")) or str(index)
     status = _LIVE_LABELS.get(as_text(room.get("status")), as_text(room.get("status")) or "未知")
     viewer = room.get("viewer_count")
     bits = [status, "主播 " + _owner_name(room)]
@@ -162,12 +164,13 @@ def _live_row(index: int, room: dict[str, Any], width: int) -> str:
         bits.append(f"观看 {as_int(viewer)}")
     if room.get("started_at"):
         bits.append("开播 " + format_clock(room.get("started_at")))
-    line = f"{index:>2}. {title}   {_meta_line(bits)}"
+    line = f"{key:>2}. {title}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
 def _post_row(index: int, post: dict[str, Any], width: int) -> str:
     dot = "○" if post.get("is_viewed") else "●"
+    key = as_text(post.get("id")) or str(index)
     title = as_text(post.get("title")).strip()
     body = as_text(post.get("body")).strip().replace("\n", " ")
     label = title or body or "（无标题）"
@@ -177,12 +180,13 @@ def _post_row(index: int, post: dict[str, Any], width: int) -> str:
         f"浏览 {as_int(post.get('view_count'))}",
         format_clock(post.get("created_at")),
     ]
-    line = f"{index:>2}. {dot} {label}   {_meta_line(bits)}"
+    line = f"{key:>2}. {dot} {label}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
 def _game_row(index: int, room: dict[str, Any], width: int) -> str:
     name = as_text(room.get("name")) or "未命名桌游室"
+    key = as_text(room.get("id")) or str(index)
     status = _GAME_LABELS.get(as_text(room.get("status")), as_text(room.get("status")) or "未知")
     bits = [
         status,
@@ -190,7 +194,7 @@ def _game_row(index: int, room: dict[str, Any], width: int) -> str:
         f"{as_int(room.get('member_count'))} 人",
         as_text(room.get("game_type")) or "boardgame",
     ]
-    line = f"{index:>2}. {name}   {_meta_line(bits)}"
+    line = f"{key:>2}. {name}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
@@ -303,12 +307,12 @@ def _voice_scene(
         blocks.append(text_block(""))
         for index, room in enumerate(rooms, start=1):
             blocks.append(text_block(_voice_row(index, room, width)))
-        footer = [f"已显示 {len(rooms)} 个语音房 · v open <n> 进入 · v create 创建"]
+        footer = [f"已显示 {len(rooms)} 个语音房 · v open <id> 进入 · v create 创建"]
     else:
         blocks = [text_block("群内还没有语音房"), text_block("建一个群内语音房，一起连麦", indent="  ")]
         footer = ["还没有语音房 · v create 创建"]
     actions = [
-        "v open <n>", "v create", "v members", "v leave", "b 返回",
+        "v open <id>", "v create", "v members", "v leave", "b 返回",
     ]
     return _scene_shell(
         conv, "voice", badges, width=width,
@@ -341,12 +345,12 @@ def _live_scene(
         blocks.append(text_block(""))
         for index, room in enumerate(rooms, start=1):
             blocks.append(text_block(_live_row(index, room, width)))
-        footer = [f"已显示 {len(rooms)} 个直播间 · l open <n> 查看状态 · l create 开播"]
+        footer = [f"已显示 {len(rooms)} 个直播间 · l open <id> 查看状态 · l create 开播"]
     else:
         blocks = [text_block("群内还没有直播"), text_block("发起本群的第一场直播吧", indent="  ")]
         footer = ["还没有直播 · l create 创建群内直播"]
     actions = [
-        "l open <n>", "l status", "l viewers", "l create", "b 返回",
+        "l open <id>", "l status", "l viewers", "l create", "b 返回",
     ]
     return _scene_shell(
         conv, "live", badges, width=width,
@@ -380,12 +384,12 @@ def _posts_scene(
         blocks.append(text_block(""))
         for index, post in enumerate(posts, start=1):
             blocks.append(text_block(_post_row(index, post, width)))
-        footer = [f"已显示 {len(posts)} 篇帖子 · 未读 {unread} · p open <n> 查看详情"]
+        footer = [f"已显示 {len(posts)} 篇帖子 · 未读 {unread} · p open <id> 查看详情"]
     else:
         blocks = [text_block("群内还没有帖子"), text_block("还没有人发帖，来发第一帖吧", indent="  ")]
         footer = ["还没有帖子 · p create 发帖"]
     actions = [
-        "p open <n>", "p create", "p mine", "b 返回",
+        "p open <id>", "p create", "p mine", "b 返回",
     ]
     return _scene_shell(
         conv, "posts", badges, width=width,
@@ -418,12 +422,12 @@ def _games_scene(
         blocks.append(text_block(""))
         for index, room in enumerate(rooms, start=1):
             blocks.append(text_block(_game_row(index, room, width)))
-        footer = [f"已显示 {len(rooms)} 个桌游室 · g open <n> 进入 · g create 创建"]
+        footer = [f"已显示 {len(rooms)} 个桌游室 · g open <id> 进入 · g create 创建"]
     else:
         blocks = [text_block("群内还没有桌游室"), text_block("建一个群内桌游室吧", indent="  ")]
         footer = ["还没有桌游室 · g create 创建"]
     actions = [
-        "g open <n>", "g create", "g leave", "b 返回",
+        "g open <id>", "g create", "g leave", "b 返回",
     ]
     return _scene_shell(
         conv, "games", badges, width=width,
@@ -443,7 +447,8 @@ def _member_rows(members: list[dict[str, Any]], width: int) -> list[dict[str, An
         name = user_display_name(user, "未知成员")
         role = _ROLE_LABELS.get(as_text((member or {}).get("role")), "成员")
         online = "在线" if (user or {}).get("online") else "离线"
-        line = f"{index:>2}. {name} · {role} · {online}"
+        key = as_text(user.get("id")) or str(index)
+        line = f"{key:>2}. {name} · {role} · {online}"
         blocks.append(text_block(truncate_display(line, max(20, width))))
     return blocks
 
@@ -497,7 +502,8 @@ def _info_scene(
                 flags.append("默认组")
             if subgroup.get("muted"):
                 flags.append("禁言")
-            blocks.append(text_block(truncate_display(f"{index:>2}. {name}   {' · '.join(flags)}".rstrip(), max(20, width))))
+            key = as_text(subgroup.get("id")) or str(index)
+            blocks.append(text_block(truncate_display(f"{key:>2}. {name}   {' · '.join(flags)}".rstrip(), max(20, width))))
     blocks.append(text_block(""))
     blocks.append(text_block(f"成员（{member_count}）"))
     if members:
@@ -509,7 +515,7 @@ def _info_scene(
     else:
         blocks.append(text_block("暂无成员"))
     footer = [f"成员 {member_count} · 子群 {len(subgroups)} · 群公告与设置只读"]
-    actions = ["gr open <n> chat", "r 刷新", "b 返回"]
+    actions = ["gr open <群id> chat", "r 刷新", "b 返回"]
     return _scene_shell(
         merged, "info", badges, width=width,
         subheader=[f"群资料 · {title}"],

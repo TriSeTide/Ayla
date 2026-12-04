@@ -30,12 +30,12 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "group",
         "群页（群列表、主页、群内 tab）",
         [
-            ("gr open <n|id> chat", "群聊（默认）"),
-            ("gr open <n|id> voice", "群内语音房列表"),
-            ("gr open <n|id> live", "群内直播列表"),
-            ("gr open <n|id> posts", "群内帖子"),
-            ("gr open <n|id> games", "群内桌游室"),
-            ("gr open <n|id> info", "群资料/公告/成员（只读）"),
+            ("gr open <群id> chat", "群聊（默认）"),
+            ("gr open <群id> voice", "群内语音房列表"),
+            ("gr open <群id> live", "群内直播列表"),
+            ("gr open <群id> posts", "群内帖子"),
+            ("gr open <群id> games", "群内桌游室"),
+            ("gr open <群id> info", "群资料/公告/成员（只读）"),
         ],
     ),
     (
@@ -44,7 +44,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         [
             ("text <内容>", "发送文本"),
             ("mixed <文本> --image <路径>", "发送图文（≤4 张/页）"),
-            ("mention <成员> <内容>", "群聊 @ 提及（成员序号/昵称）"),
+            ("mention <用户id> <内容>", "群聊 @ 提及（成员序号/昵称）"),
             ("reply <seq> <内容>", "引用回复"),
             ("recall <seq>", "撤回自己的消息"),
             ("poke <用户>", "戳一戳"),
@@ -58,7 +58,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "语音（只读文本/元数据，不加入音频）",
         [
             ("v [--filter all|public|friends|active|mine]", "语音大厅"),
-            ("v open <n|id>", "进入语音房文本页"),
+            ("v open <id>", "进入语音房文本页"),
             ("v members", "房间成员"),
             ("v text <内容>", "发送房间文本"),
             ("v image <路径>", "发送房间图片（不播放）"),
@@ -74,7 +74,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "直播（只读文本/元数据，不播放/不推流）",
         [
             ("l [--filter all|live|public|friends|idle|mine]", "直播大厅"),
-            ("l open <n|id>", "进入直播间文本页"),
+            ("l open <id>", "进入直播间文本页"),
             ("l status / l viewers / l danmaku [内容]", "状态 / 观众 / 弹幕"),
             ("l next / l prev", "切换直播间"),
             ("l create [--title ...] [--description ...]", "创建直播间"),
@@ -89,7 +89,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "帖子",
         [
             ("p [--filter all|hot|public|friends|mine]", "帖子流"),
-            ("p open <n|id>", "帖子详情"),
+            ("p open <id>", "帖子详情"),
             ("p mine / p user <id>", "我的帖子 / 指定用户帖子"),
             ("p create [--title ...] [--content ...]", "发帖"),
             ("p edit [--title ...] [--content ...]", "编辑当前帖子"),
@@ -103,7 +103,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "桌游（房间框架/占位玩法）",
         [
             ("g [--filter all|public|friends|mine|waiting|playing]", "桌游室"),
-            ("g open <n|id>", "进入桌游室"),
+            ("g open <id>", "进入桌游室"),
             ("g create [--name ...] [--visibility ...]", "创建桌游室"),
             ("g leave / g members", "离开 / 成员"),
             ("g kick <n|user> / g transfer <n|user>", "移出 / 转让房主"),
@@ -117,9 +117,10 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("m", "私信列表"),
             ("m friends", "好友列表"),
             ("m requests", "认证消息（好友申请/群邀请/入群申请/退群通知）"),
-            ("m open <n>", "打开私信"),
-            ("m accept <n> / m reject <n>", "同意 / 拒绝申请"),
-            ("m notice read <n>", "退群通知「知道了」"),
+            ("m open <用户id>", "打开私信"),
+            ("chats open <用户id> [text|image <内容/路径>]", "按用户主键打开并可选直接回复"),
+            ("m accept <请求id> / m reject <请求id>", "同意 / 拒绝申请"),
+            ("m notice read <请求id>", "退群通知「知道了」"),
         ],
     ),
     (
@@ -127,7 +128,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "搜索",
         [
             ("s <关键词> [--type all|user|group|post|live|voice|game]", "搜索"),
-            ("s open <n>", "打开结果"),
+            ("s open <结果id>", "打开结果"),
             ("s next", "下一页（每类独立游标）"),
             ("s --history / s --clear-history", "历史 / 清空历史"),
         ],
@@ -150,8 +151,8 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "收藏",
         [
             ("fav [--type all|message|post|live|voice|game]", "收藏列表"),
-            ("fav open <n>", "打开收藏项"),
-            ("fav remove <n>", "取消收藏"),
+            ("fav open <id>", "打开收藏项"),
+            ("fav remove <收藏id>", "取消收藏"),
         ],
     ),
     (

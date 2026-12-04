@@ -57,8 +57,8 @@ def _group_row(index: int, group: dict[str, Any], width: int) -> str:
 
     preview, time_text, sender = _last_preview(group)
     conv_id = as_text(group.get("id") or group.get("conversation_id")).strip()
-    id_token = f"#{conv_id} " if conv_id else ""
-    prefix = f"{index:>2}. {id_token}{pin}{dot} "
+    key = conv_id or str(index)
+    prefix = f"{key:>2}. {pin}{dot} "
     fixed = f"  {meta}  {time_text}  "
     title_budget = max(6, min(18, width - display_width(prefix) - display_width(fixed) - 16))
     title_text = truncate_display(title, title_budget)
@@ -211,7 +211,7 @@ def build_groups(
             text_block("创建你的第一个群", indent="  "),
         ]
 
-    footer = f"已显示 {len(ordered_groups)} 个群 · gr open <n> chat · r 刷新"
+    footer = f"已显示 {len(ordered_groups)} 个群 · gr open <id> chat · r 刷新"
     data = {
         "view": "groups",
         "groups": ordered_groups,
@@ -226,7 +226,7 @@ def build_groups(
         route="/groups",
         title="群列表",
         status=status,
-        actions=["gr open <n> chat", "r 刷新", "b 返回", "? 帮助"],
+        actions=["gr open <id> chat", "r 刷新", "b 返回", "? 帮助"],
         data=data,
         blocks=blocks,
         rev=rev,
