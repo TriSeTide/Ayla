@@ -67,6 +67,8 @@ COMMAND_ALIASES: dict[str, str] = {
     "mention": "mention",
     "file": "file",
     "voicefile": "voicefile",
+    "video": "video",
+    "emoji": "emoji",
     "reply": "reply",
     "recall": "recall",
     "poke": "poke",
@@ -93,7 +95,6 @@ COMMAND_ALIASES: dict[str, str] = {
 # Only real media playback / streaming remains unsupported in Phase 2.  The
 # page surfaces themselves are implemented as text/metadata pages.
 UNSUPPORTED_COMMANDS: dict[str, str] = {
-    "video": "视频播放",
     "call": "通话",
     "play": "媒体播放",
     "stream": "推流",

@@ -250,7 +250,7 @@ def test_parse_unknown_and_unsupported():
     assert getattr(info.value, "code") == "INVALID_COMMAND"
 
     with pytest.raises(CommandError) as info:
-        parse("/video")
+        parse("/play")
     assert getattr(info.value, "code") == "UNSUPPORTED"
 
     with pytest.raises(CommandError) as info:

@@ -743,6 +743,10 @@ class Runtime:
             return self._cmd_file(parsed)
         if name == "voicefile":
             return self._cmd_voicefile(parsed)
+        if name == "video":
+            return self._cmd_video(parsed)
+        if name == "emoji":
+            return self._cmd_emoji(parsed)
         if name == "reply":
             return self._cmd_reply(parsed)
         if name == "recall":
@@ -4648,6 +4652,32 @@ class Runtime:
             raise MediaError(f"语音上传未返回 media_id：{path}")
         payload: dict[str, Any] = {
             "type": "voice",
+            "content": Path(str(path)).name,
+            "media_id": str(media_id),
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        data = dict(page.data or {})
+        if data.get("conv_type") == "group" and data.get("subgroup_id") is not None:
+            payload["subgroup_id"] = data.get("subgroup_id")
+        return self._send_payload_on_page(page, payload)
+
+    def _cmd_video(self, parsed: ParsedCommand) -> Page:
+        return self._send_media_attachment(parsed, kind="video", msg_type="video")
+
+    def _cmd_emoji(self, parsed: ParsedCommand) -> Page:
+        return self._send_media_attachment(parsed, kind="emoji", msg_type="emoji")
+
+    def _send_media_attachment(self, parsed: ParsedCommand, *, kind: str, msg_type: str) -> Page:
+        page = self._require_chat_page()
+        path = parsed.args[0] if parsed.args else (parsed.options.get("image") or "")
+        if not path:
+            raise make_error("INVALID_COMMAND", f"用法：{msg_type} <路径>")
+        uploaded = self.client.upload_file(str(path), kind=kind)
+        media_id = self._extract_media_id(uploaded)
+        if not media_id:
+            raise MediaError(f"媒体上传未返回 media_id：{path}")
+        payload: dict[str, Any] = {
+            "type": msg_type,
             "content": Path(str(path)).name,
             "media_id": str(media_id),
             "idempotency_key": uuid.uuid4().hex,
