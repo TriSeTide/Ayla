@@ -365,11 +365,10 @@ class HotRedraw:
         user missed is visible immediately after Enter.
         """
         if awaiting:
-            # Synchronise with a draw that may already be in flight, so the
-            # screen is either fully repainted before input() starts or not at
-            # all while the line editor owns the cursor.
-            with self._draw_lock:
-                self._awaiting.set()
+            # Never block the input loop on a draw lock.  The worker may be
+            # mid-repaint (or writing to a slow console); acquiring its lock
+            # here deadlocked the whole REPL before input() ever started.
+            self._awaiting.set()
             return
         self._awaiting.clear()
         if self._dirty.is_set():
