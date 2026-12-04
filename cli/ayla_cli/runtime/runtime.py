@@ -2190,9 +2190,21 @@ class Runtime:
         )
         page = self._add_group_hints(page)
         if tab == "info":
+            page.actions = self._with_actions(
+                page,
+                [
+                    "gr edit <id>",
+                    "gr members <id>",
+                    "gr subgroups <id>",
+                    "gr policy public|application",
+                    "gr role <成员> <admin|member>",
+                    "gr kick <成员>",
+                    "gr transfer <成员>",
+                ],
+            )
             page = self._add_page_footer_hint(
                 page,
-                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr leave · gr dissolve <id>",
+                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员> <角色> · gr kick <成员> · gr transfer <成员> · gr leave · gr dissolve <id>",
             )
         return self._navigate(page)
 
