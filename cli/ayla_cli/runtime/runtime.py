@@ -1114,7 +1114,12 @@ class Runtime:
             # the command head ("v create", "p edit", "mixed", ...).  The one
             # required confirmation flag stays executable.
             if " --" in text and text not in ("p delete --yes", "g delete --yes"):
-                text = text.split(" --", 1)[0].strip()
+                # Sharing requires a target; keep the flag visible instead of
+                # reducing it to the non-executable bare `p share`.
+                if text.startswith(("p share --to", "g share --to", "v share --to", "l share --to")):
+                    text = text.split(" --", 1)[0].strip() + " --to <会话id>"
+                else:
+                    text = text.split(" --", 1)[0].strip()
             if len(text) > 32:
                 parts = text.split(" ")
                 if len(parts) > 2:
