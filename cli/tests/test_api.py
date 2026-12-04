@@ -389,6 +389,32 @@ def test_upload_image_three_steps(tmp_path):
     assert steps[1][3] is None
 
 
+def test_upload_image_falls_back_to_direct_backend(tmp_path, monkeypatch):
+    seed_session(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"fallback"
+    paths = []
+
+    def handler(request: httpx.Request):
+        paths.append((request.method, request.url.path))
+        if request.method == "POST" and request.url.path == "/api/v1/media/uploads":
+            return httpx.Response(
+                201,
+                json={"upload_id": "u-fb", "presigned_url": "http://127.0.0.1:9000/tmp/u-fb"},
+            )
+        if request.method == "PUT" and request.url.path == "/api/v1/media/uploads/u-fb":
+            assert request.content == png
+            return httpx.Response(200, json={"detail": "ok"})
+        if request.method == "POST" and request.url.path == "/api/v1/media/uploads/u-fb:complete":
+            return httpx.Response(201, json={"media_id": "m-fb", "descriptor": {"media_id": "m-fb"}})
+        return httpx.Response(404, json={"detail": "unexpected"})
+
+    with make_client(tmp_path, handler) as client:
+        monkeypatch.setattr(client._http, "put", lambda *a, **k: (_ for _ in ()).throw(OSError("storage unreachable")))
+        result = client.upload_image(png, filename="a.png")
+    assert result["media_id"] == "m-fb"
+    assert ("PUT", "/api/v1/media/uploads/u-fb") in paths
+
+
 def test_upload_image_rejects_non_image(tmp_path):
     seed_session(tmp_path)
 

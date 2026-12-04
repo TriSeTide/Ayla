@@ -191,20 +191,32 @@ class MediaAPI:
         mime: str,
     ) -> None:
         headers = {"Content-Type": mime}
+
+        def direct_put():
+            # Backend also accepts the binary directly; this path works when
+            # object storage is not publicly reachable from the CLI host.
+            return self._request(  # type: ignore[attr-defined]
+                "PUT",
+                f"/media/uploads/{upload_id}",
+                content=data,
+                headers=headers,
+            )
+
         try:
             if isinstance(presigned, str) and presigned:
                 url = self._url(presigned) if not presigned.startswith(("http://", "https://")) else presigned  # type: ignore[attr-defined]
                 # Presigned object-storage PUT: do NOT attach a Bearer token.
-                resp = self._http.put(url, content=data, headers=headers)  # type: ignore[attr-defined]
+                try:
+                    resp = self._http.put(url, content=data, headers=headers)  # type: ignore[attr-defined]
+                    status = int(getattr(resp, "status_code", 200))
+                except Exception:
+                    resp = direct_put()
+                    status = int(getattr(resp, "status_code", 200))
+                if status >= 400:
+                    resp = direct_put()
             else:
-                # Fallback for deployments without object storage presigning.
-                resp = self._request(  # type: ignore[attr-defined]
-                    "PUT",
-                    f"/media/uploads/{upload_id}",
-                    content=data,
-                    headers=headers,
-                )
-            status = getattr(resp, "status_code", 200)
+                resp = direct_put()
+            status = int(getattr(resp, "status_code", 200))
         except ApiError as exc:
             raise MediaError(str(exc) or "图片上传失败") from exc
         except Exception as exc:
