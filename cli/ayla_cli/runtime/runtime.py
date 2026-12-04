@@ -919,6 +919,8 @@ class Runtime:
             return self._messages_private(parsed)
         if sub == "open":
             return self._messages_open(parsed)
+        if sub in ("pin", "unpin"):
+            return self._messages_pin(parsed, pinned=sub == "pin")
         if sub == "remove":
             return self._messages_remove(parsed)
         if sub in ("accept", "reject"):
@@ -1534,9 +1536,38 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["m friends", "m requests", "n 下一页", "b 返回", "? 帮助"],
+            [
+                "m open <n>",
+                "m pin <n>",
+                "m unpin <n>",
+                "m remove <n>",
+                "m friends",
+                "m requests",
+                "n 下一页",
+                "b 返回",
+                "? 帮助",
+            ],
         )
         return self._navigate(page)
+
+    def _messages_pin(self, parsed: ParsedCommand, *, pinned: bool) -> Page:
+        page = self._state.current
+        if page is None or (page.data or {}).get("view") != "messages":
+            raise make_error("INVALID_COMMAND", "当前页面不是私信列表")
+        args = list(parsed.args)
+        if len(args) < 2:
+            raise make_error("INVALID_COMMAND", f"用法：m {'pin' if pinned else 'unpin'} <n>")
+        rows = self._page_has_list(page, "conversations")
+        target = str(args[1])
+        index = int(target) if target.isdigit() else 0
+        if not (1 <= index <= len(rows)):
+            raise make_error("NOT_FOUND", f"没有第 {target} 个会话")
+        conv_id = rows[index - 1].get("id")
+        if conv_id is None:
+            raise make_error("NOT_FOUND", "会话缺少 id")
+        self._call_api("toggle_pin_conversation", str(conv_id), bool(pinned))
+        result = self._messages_private(parsed)
+        return self._append_notice(result, "已置顶" if pinned else "已取消置顶")
 
     def _messages_friends(self, parsed: ParsedCommand) -> Page:
         friends = self._rows(self._call_api("list_friends"))

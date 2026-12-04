@@ -246,7 +246,17 @@ def build_messages(
     else:
         blocks = _build_chat_blocks(ordered, width)
         footer = f"已显示 {len(ordered)} 个会话 · 好友 / 认证 可切换 · n 下一页"
-        actions = ["m open <n>", "m friends", "m requests", "r 刷新", "b 返回", "? 帮助"]
+        actions = [
+            "m open <n>",
+            "m pin <n>",
+            "m unpin <n>",
+            "m remove <n>",
+            "m friends",
+            "m requests",
+            "r 刷新",
+            "b 返回",
+            "? 帮助",
+        ]
         refs = []
 
     tab_label = {"chat": "私信", "friends": "好友", "requests": "认证"}[tab]
