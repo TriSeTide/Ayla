@@ -403,6 +403,8 @@ def build_group_chat(
             actions = [
                 "text 文本",
                 "mixed 图文",
+                "file <路径>",
+                "voicefile <路径>",
                 "mention <成员> <内容>",
                 "reply 引用",
                 "recall 撤回",
@@ -543,6 +545,8 @@ def build_private_chat(
         actions = [
             "text 文本",
             "mixed 图文",
+            "file <路径>",
+            "voicefile <路径>",
             "reply 引用",
             "recall 撤回",
             "poke 戳一戳",

@@ -183,6 +183,76 @@ class MediaAPI:
             descriptor.setdefault("media_id", completed["media_id"])
         return completed
 
+    def upload_file(
+        self,
+        source: str | os.PathLike[str] | bytes,
+        *,
+        kind: str = "file",
+        mime_type: str | None = None,
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        """Upload a generic file/voice attachment and return its descriptor."""
+        if isinstance(source, (bytes, bytearray)):
+            data = bytes(source)
+            name = filename
+        else:
+            path = Path(source)
+            try:
+                data = path.read_bytes()
+            except OSError as exc:
+                raise MediaError("无法读取文件") from exc
+            name = filename or path.name
+        if not data:
+            raise MediaError("文件为空")
+        mime = mime_type or mimetypes.guess_type(name or "")[0] or "application/octet-stream"
+        if kind == "image":
+            if mime == "image/jpg":
+                mime = "image/jpeg"
+            if mime not in ALLOWED_IMAGE_MIME:
+                raise MediaError("不支持的图片格式")
+        try:
+            created = self.post(  # type: ignore[attr-defined]
+                "/media/uploads",
+                json={
+                    "kind": str(kind),
+                    "expected_size": len(data),
+                    "mime_type": mime,
+                },
+            )
+        except MediaError:
+            raise
+        except ApiError as exc:
+            raise MediaError(str(exc) or "创建文件上传会话失败") from exc
+        except Exception as exc:
+            raise MediaError("创建文件上传会话失败") from exc
+        if not isinstance(created, dict) or not created.get("upload_id"):
+            raise MediaError("创建文件上传会话失败")
+        upload_id = str(created["upload_id"])
+        self._put_bytes(created.get("presigned_url"), upload_id, data, mime)
+        try:
+            completed = self.post(  # type: ignore[attr-defined]
+                f"/media/uploads/{upload_id}:complete"
+            )
+        except ApiError as exc:
+            raise MediaError(str(exc) or "文件上传完成校验失败") from exc
+        except Exception as exc:
+            raise MediaError("文件上传完成校验失败") from exc
+        if not isinstance(completed, dict) or not completed.get("media_id"):
+            raise MediaError("文件上传完成校验失败")
+        descriptor = completed.get("descriptor")
+        if isinstance(descriptor, dict):
+            descriptor.setdefault("media_id", completed["media_id"])
+        return completed
+
+    def upload_voice(
+        self,
+        source: str | os.PathLike[str] | bytes,
+        *,
+        mime_type: str | None = None,
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        return self.upload_file(source, kind="voice", mime_type=mime_type, filename=filename)
+
     def _put_bytes(
         self,
         presigned: Any,

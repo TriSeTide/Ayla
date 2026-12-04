@@ -65,6 +65,8 @@ COMMAND_ALIASES: dict[str, str] = {
     "text": "text",
     "mixed": "mixed",
     "mention": "mention",
+    "file": "file",
+    "voicefile": "voicefile",
     "reply": "reply",
     "recall": "recall",
     "poke": "poke",
@@ -98,7 +100,6 @@ UNSUPPORTED_COMMANDS: dict[str, str] = {
     "publish": "推流",
     "media": "媒体播放",
     "image": "媒体发送（请用 mixed --image）",
-    "file": "文件发送",
 }
 
 UNSUPPORTED_MEDIA_FLAGS = {

@@ -13,6 +13,7 @@ import logging
 import threading
 import time
 import uuid
+from pathlib import Path
 from datetime import datetime
 from typing import Any, Callable, Protocol
 
@@ -738,6 +739,10 @@ class Runtime:
             return self._cmd_mixed(parsed)
         if name == "mention":
             return self._cmd_mention(parsed)
+        if name == "file":
+            return self._cmd_file(parsed)
+        if name == "voicefile":
+            return self._cmd_voicefile(parsed)
         if name == "reply":
             return self._cmd_reply(parsed)
         if name == "recall":
@@ -4602,6 +4607,46 @@ class Runtime:
         if subgroup_id is not None:
             payload["subgroup_id"] = subgroup_id
         return self._send_payload_on_page(page, payload, clear_draft=bool(content))
+
+    def _cmd_file(self, parsed: ParsedCommand) -> Page:
+        page = self._require_chat_page()
+        path = parsed.args[0] if parsed.args else (parsed.options.get("image") or "")
+        if not path:
+            raise make_error("INVALID_COMMAND", "用法：file <路径>")
+        uploaded = self.client.upload_file(str(path), kind="file")
+        media_id = self._extract_media_id(uploaded)
+        if not media_id:
+            raise MediaError(f"文件上传未返回 media_id：{path}")
+        payload: dict[str, Any] = {
+            "type": "file",
+            "content": Path(str(path)).name,
+            "media_id": str(media_id),
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        data = dict(page.data or {})
+        if data.get("conv_type") == "group" and data.get("subgroup_id") is not None:
+            payload["subgroup_id"] = data.get("subgroup_id")
+        return self._send_payload_on_page(page, payload)
+
+    def _cmd_voicefile(self, parsed: ParsedCommand) -> Page:
+        page = self._require_chat_page()
+        path = parsed.args[0] if parsed.args else (parsed.options.get("image") or "")
+        if not path:
+            raise make_error("INVALID_COMMAND", "用法：voicefile <路径>")
+        uploaded = self.client.upload_voice(str(path))
+        media_id = self._extract_media_id(uploaded)
+        if not media_id:
+            raise MediaError(f"语音上传未返回 media_id：{path}")
+        payload: dict[str, Any] = {
+            "type": "voice",
+            "content": Path(str(path)).name,
+            "media_id": str(media_id),
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        data = dict(page.data or {})
+        if data.get("conv_type") == "group" and data.get("subgroup_id") is not None:
+            payload["subgroup_id"] = data.get("subgroup_id")
+        return self._send_payload_on_page(page, payload)
 
     def _cmd_reply(self, parsed: ParsedCommand) -> Page:
         page = self._require_chat_page()
