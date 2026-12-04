@@ -2216,6 +2216,7 @@ class Runtime:
                 page,
                 "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员> <角色> · gr kick <成员> · gr transfer <成员> · gr leave · gr dissolve <id>",
             )
+            page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL>")
         return self._navigate(page)
 
     # ------------------------------------------------------------------
