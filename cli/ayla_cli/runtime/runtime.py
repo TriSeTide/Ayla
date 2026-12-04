@@ -1329,26 +1329,15 @@ class Runtime:
         return self._resolve_open_target(text, rows)
 
     def _resolve_open_target(self, target: Any, rows: list[dict]) -> str:
-        """Resolve an explicit open target.
-
-        Numeric targets are list indexes only when the current page actually
-        carries that list and the index is in range; otherwise they are backend
-        ids (Web semantics: /posts/11, /voice/7, ... work from any page).
-        """
+        """Resolve an explicit target by immutable backend primary key."""
         text = str(target if target is not None else "").strip()
         if not text:
             raise make_error("INVALID_COMMAND", "缺少目标 id")
-        if text.isdigit() and rows:
-            index = int(text)
-            if 1 <= index <= len(rows):
-                row = rows[index - 1]
-                for key in ("id", "conversation_id", "room_id", "post_id", "game_id"):
-                    value = row.get(key)
-                    if value is not None and value != "":
-                        return str(value)
-                value = self._id_of(row)
-                if value:
-                    return value
+        for row in rows or []:
+            for key in ("id", "conversation_id", "room_id", "post_id", "game_id", "open_id"):
+                value = row.get(key)
+                if value is not None and str(value) == text:
+                    return str(value)
         return text
 
     def _resolve_list_target(
@@ -2003,7 +1992,7 @@ class Runtime:
             return self._group_info_page(conv_id, parsed, "已转让群主")
         if action == "role":
             if len(parsed.args) < 3:
-                raise make_error("INVALID_COMMAND", "用法：gr role <用户> <admin|member|owner>")
+                raise make_error("INVALID_COMMAND", "用法：gr role <用户id> <admin|member|owner>")
             role = str(parsed.args[2]).lower()
             if role not in ("owner", "admin", "member"):
                 raise make_error("INVALID_COMMAND", "角色只能是 owner|admin|member")
@@ -4110,8 +4099,16 @@ class Runtime:
             raise make_error("INVALID_COMMAND", "缺少用户 id")
         page = self._open_private_with_user(user_id, parsed)
         args = list(parsed.args)
-        msg_type = args[2].lower() if len(args) > 2 else ""
-        content = " ".join(str(x) for x in args[3:]).strip()
+        if len(args) == 3:
+            # Convenience reply form: chats open <用户id> <内容>
+            msg_type = "text"
+            content = str(args[2]).strip()
+        elif len(args) > 3:
+            msg_type = args[2].lower()
+            content = " ".join(str(x) for x in args[3:]).strip()
+        else:
+            msg_type = ""
+            content = ""
         if not msg_type:
             return page
         if not content:
@@ -4688,7 +4685,7 @@ class Runtime:
         page = self._require_chat_page()
         target = parsed.text_content.strip()
         if not target:
-            raise make_error("INVALID_COMMAND", "用法：poke <用户>")
+            raise make_error("INVALID_COMMAND", "用法：poke <用户id>")
         user_id = self._resolve_member(page, target)
         if not user_id:
             conv_id = str((page.data or {}).get("conv_id") or "")
@@ -5023,20 +5020,6 @@ class Runtime:
             # No row-index fallback: a numeric target is the immutable
             # conversation id, even when it is outside the current page.
             return self._conversation_detail(target)
-
-        alias = None
-        if len(target) >= 2 and target[0].lower() in ("c", "g") and target[1:].isdigit():
-            alias = target
-        if alias is not None:
-            kind = "private" if alias[0].lower() == "c" else "group"
-            if expected_kind is not None and expected_kind != kind:
-                raise make_error("NOT_FOUND", f"{alias} 与当前列表类型不匹配")
-            rows = self._list_conversations(kind)
-            index = int(alias[1:])
-            if not (1 <= index <= len(rows)):
-                raise make_error("NOT_FOUND", f"没有第 {index} 个会话")
-            row = rows[index - 1]
-            return self._conversation_detail(str(row.get("id")), fallback=row)
 
         # Direct backend id; try cached rows first to avoid a metadata call.
         for row in self._rows_for(expected_kind):
