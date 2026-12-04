@@ -255,6 +255,10 @@ class FakeClient:
         ]
         self.friends = [{"user": {"id": "u2", "nickname": "小鹿", "username": "xiaolu"}}]
         self.requests = [{"id": "r1", "kind": "friend", "user": {"id": "u3", "nickname": "阿蓝"}, "status": "pending"}]
+        self.join_requests = [
+            {"id": "j1", "kind": "join", "group_id": "20", "status": "pending",
+             "user": {"id": "u2", "nickname": "小鹿"}}
+        ]
         self.users = {
             "u-me": self.me,
             "u2": {"id": "u2", "nickname": "小鹿", "username": "xiaolu", "bio": "你好"},
@@ -651,6 +655,14 @@ class FakeClient:
         self.calls.append(("action_request", str(kind), str(request_id), action))
         return {"status": action}
 
+    def apply_to_group(self, conv_id, message=""):
+        self.calls.append(("apply_to_group", str(conv_id), str(message)))
+        return {"status": "pending"}
+
+    def list_join_requests(self, cursor=None, limit=30):
+        self.calls.append(("list_join_requests",))
+        return self._env(copy.deepcopy(self.join_requests))
+
 
 class FakeChatWs:
     def __init__(self) -> None:
@@ -862,6 +874,24 @@ def test_chinese_tab_and_message_aliases(tmp_path):
         runtime.close()
 
 
+def test_group_join_apply_and_approve_chain(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        joined = runtime.execute("gr join 20 --message 申请入群")
+        assert joined.ok, joined.error
+        assert joined.page.route == "/group/20/info"
+        assert any(call[0] == "apply_to_group" and call[1] == "20" for call in client.calls)
+
+        requests_page = runtime.execute("gr requests 20").page
+        assert requests_page.route == "/group/20/requests"
+        assert "小鹿" in requests_page.text
+        result = runtime.execute("gr approve 1")
+        assert result.ok, result.error
+        assert any(call[0] == "action_request" and call[1] == "join" and call[2] == "j1" for call in client.calls)
+    finally:
+        runtime.close()
+
+
 def test_gr_policy_sets_join_policy(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
@@ -962,6 +992,47 @@ def test_gr_subgroup_loads_that_subgroups_messages(tmp_path):
         calls = [call for call in client.calls if call[0] == "list_messages"]
         assert calls and calls[-1][2] == "sg2"
         assert "子群切换 gr subgroup <n>" in page.text
+    finally:
+        runtime.close()
+
+
+def test_invalid_open_and_detail_context_guards(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("p")
+        bad = runtime.execute("p open abc")
+        assert not bad.ok
+        assert "id 必须是数字" in (bad.error or "")
+        assert not any(call[0] == "get_post" and call[1] == "abc" for call in client.calls)
+
+        runtime.execute("g")
+        bad = runtime.execute("g open abc")
+        assert not bad.ok
+        assert "id 必须是数字" in (bad.error or "")
+
+        runtime.execute("p")
+        bad_comment = runtime.execute("p comment hi")
+        assert not bad_comment.ok
+        assert "当前页面不是帖子详情" in (bad_comment.error or "")
+        assert not any(call[0] == "create_comment" for call in client.calls)
+        bad_edit = runtime.execute("p edit abc")
+        assert not bad_edit.ok
+        assert "p edit" in (bad_edit.error or "")
+
+        runtime.execute("p open 1")
+        missing_to = runtime.execute("p share")
+        assert not missing_to.ok
+        assert "p share --to" in (missing_to.error or "")
+    finally:
+        runtime.close()
+
+
+def test_posts_hub_has_no_next_action_when_has_more_false(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        page = runtime.execute("p").page
+        assert page.data["has_more"] is False
+        assert not any(str(action).startswith("n ") for action in page.actions)
     finally:
         runtime.close()
 

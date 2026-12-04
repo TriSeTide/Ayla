@@ -138,6 +138,7 @@ VALUE_OPTIONS = {
     "status",
     "to",
     "member",
+    "message",
 }
 FLAG_OPTIONS = {"status", "history", "clear-history", "force", "all", "yes"}
 

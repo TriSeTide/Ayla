@@ -3340,10 +3340,13 @@ class Runtime:
             },
             badges=badges,
         )
-        page.actions = self._with_actions(
-            page,
-            ["g open <n>", "g create --name <名称>", "n 下一页", "b 返回", "? 帮助"],
-        )
+        page.actions = [
+            action for action in self._with_actions(
+                page,
+                ["g open <n>", "g create --name <名称>", "n 下一页", "b 返回", "? 帮助"],
+            )
+            if not str(action).startswith("g members")
+        ]
         return self._navigate(page)
 
     def _open_game_room(
@@ -4804,7 +4807,7 @@ class Runtime:
             return self._list_conversations("group")
         if kind == "private" or (kind is None and data.get("view") in ("messages", "friends")):
             rows = data.get("conversations")
-            if rows is not None:
+            if rows:
                 return list(rows)
             return self._list_conversations("private")
         return []
