@@ -403,6 +403,7 @@ def build_group_chat(
             actions = [
                 "text 文本",
                 "mixed 图文",
+                "mention <成员> <内容>",
                 "reply 引用",
                 "recall 撤回",
                 "poke 戳一戳",

@@ -64,6 +64,7 @@ COMMAND_ALIASES: dict[str, str] = {
     "open": "open",
     "text": "text",
     "mixed": "mixed",
+    "mention": "mention",
     "reply": "reply",
     "recall": "recall",
     "poke": "poke",

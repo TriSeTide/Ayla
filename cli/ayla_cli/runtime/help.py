@@ -44,6 +44,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         [
             ("text <内容>", "发送文本"),
             ("mixed <文本> --image <路径>", "发送图文（≤4 张/页）"),
+            ("mention <成员> <内容>", "群聊 @ 提及（成员序号/昵称）"),
             ("reply <seq> <内容>", "引用回复"),
             ("recall <seq>", "撤回自己的消息"),
             ("poke <用户>", "戳一戳"),

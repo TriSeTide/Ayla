@@ -736,6 +736,8 @@ class Runtime:
             return self._cmd_text(parsed)
         if name == "mixed":
             return self._cmd_mixed(parsed)
+        if name == "mention":
+            return self._cmd_mention(parsed)
         if name == "reply":
             return self._cmd_reply(parsed)
         if name == "recall":
@@ -4538,6 +4540,36 @@ class Runtime:
             "idempotency_key": uuid.uuid4().hex,
         }
         return self._send_payload_on_page(page, payload, clear_draft=bool(text))
+
+    def _cmd_mention(self, parsed: ParsedCommand) -> Page:
+        page = self._require_chat_page()
+        data = dict(page.data or {})
+        if data.get("conv_type") != "group":
+            raise make_error("INVALID_COMMAND", "只有群聊支持 @ 提及")
+        if not parsed.args:
+            raise make_error("INVALID_COMMAND", "用法：mention <成员> <内容>")
+        target = parsed.args[0]
+        content = (parsed.options.get("text") or " ".join(parsed.args[1:])).strip()
+        conv_id = str(data.get("conv_id") or "")
+        conv = data.get("conv") if isinstance(data.get("conv"), dict) else {}
+        members = data.get("members")
+        if not isinstance(members, list) or not members:
+            members = self._fetch_group_members(conv_id, conv)
+        user_id = self._resolve_member_id(members, target)
+        if not user_id:
+            raise make_error("NOT_FOUND", f"群成员不存在：{target}")
+        segments: list[dict[str, Any]] = []
+        if content:
+            segments.append({"type": "text", "text": content})
+        segments.append({"type": "mention", "user_id": str(user_id)})
+        payload: dict[str, Any] = {
+            "segments": segments,
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        subgroup_id = data.get("subgroup_id")
+        if subgroup_id is not None:
+            payload["subgroup_id"] = subgroup_id
+        return self._send_payload_on_page(page, payload, clear_draft=bool(content))
 
     def _cmd_reply(self, parsed: ParsedCommand) -> Page:
         page = self._require_chat_page()
