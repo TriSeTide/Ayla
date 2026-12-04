@@ -2207,14 +2207,14 @@ class Runtime:
                     "gr members <id>",
                     "gr subgroups <id>",
                     "gr policy public|application",
-                    "gr role <成员> <admin|member>",
-                    "gr kick <成员>",
-                    "gr transfer <成员>",
+                    "gr role <成员序号> <admin|member>",
+                    "gr kick <成员序号>",
+                    "gr transfer <成员序号>",
                 ],
             )
             page = self._add_page_footer_hint(
                 page,
-                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员> <角色> · gr kick <成员> · gr transfer <成员> · gr leave · gr dissolve <id>",
+                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <成员序号> <角色> · gr kick <成员序号> · gr transfer <成员序号> · gr leave · gr dissolve <id>",
             )
             page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL>")
         return self._navigate(page)
