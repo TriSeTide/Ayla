@@ -2,8 +2,10 @@
 
 Usage:
   ayla                 interactive REPL (persistent runtime)
+  ayla <命令...>       one-shot: run the command and print the resulting page
+                       e.g. ayla gr open <群id> chat / ayla gr open <群id> chat text 你好
   ayla mcp             stdio MCP server exposing ayla_exec/ayla_read
-  ayla exec "..."      one-shot command (script/CI only)
+  ayla exec "..."      one-shot command (explicit wrapper, same as above)
   ayla login           save credentials to ~/.ayla-cli/session.json
   ayla register        create an account (email verification code)
   ayla logout          clear local session
@@ -329,9 +331,32 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Subcommands that own their argv.  Anything else is treated as an Ayla
+# command so an agent can run e.g. "ayla gr open <群id> chat text 你好"
+# directly from a shell without the "exec" wrapper or a REPL session.
+SUBCOMMANDS = {"mcp", "exec", "login", "logout", "register", "config"}
+
+
+def _direct_command(argv: Sequence[str] | None) -> str | None:
+    """Return the one-shot command when argv is a bare command, else None."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    while raw and raw[0] in ("--plain", "--screen"):
+        raw.pop(0)
+    if not raw:
+        return None
+    first = raw[0]
+    if first.startswith("-") or first in SUBCOMMANDS:
+        return None
+    return " ".join(raw).strip() or None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     # Keep pipes/logs (and piped commands) UTF-8 on Windows.
     _configure_stdio()
+
+    direct = _direct_command(argv)
+    if direct is not None:
+        return _exec(direct)
 
     args = build_parser().parse_args(argv)
     if args.cmd == "mcp":
