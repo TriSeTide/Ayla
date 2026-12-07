@@ -554,24 +554,24 @@ class _FakeRuntime:
         self.closed = True
 
 
-def test_bare_ayla_command_runs_once_and_prints_page(monkeypatch, capsys) -> None:
-    """`ayla gr open <id> <tab>` is a one-shot command, not a REPL entry."""
+def test_bare_ayla_command_enters_repl_on_that_page(monkeypatch) -> None:
+    """`ayla gr open <id> <tab>` enters Ayla and stays there."""
     import importlib
 
     cli_main = importlib.import_module("ayla_cli.__main__")
-    seen: list[str] = []
+    seen: list[tuple[str, str | None]] = []
 
-    def fake_exec(command: str) -> int:
-        seen.append(command)
+    def fake_repl(mode: str = "auto", initial_command: str | None = None) -> int:
+        seen.append((mode, initial_command))
         return 0
 
-    monkeypatch.setattr(cli_main, "_exec", fake_exec)
+    monkeypatch.setattr(cli_main, "_repl", fake_repl)
     assert cli_main.main(["gr", "open", "g1", "voice"]) == 0
-    assert seen == ["gr open g1 voice"]
+    assert seen == [("auto", "gr open g1 voice")]
 
     seen.clear()
     assert cli_main.main(["--plain", "gr", "open", "g1", "chat", "text", "你好"]) == 0
-    assert seen == ["gr open g1 chat text 你好"]
+    assert seen == [("plain", "gr open g1 chat text 你好")]
 
     # Real subcommands and bare flags must not be swallowed.
     assert cli_main._direct_command([]) is None
@@ -582,12 +582,18 @@ def test_bare_ayla_command_runs_once_and_prints_page(monkeypatch, capsys) -> Non
     assert cli_main._direct_command(["config", "show"]) is None
 
 
-def test_bare_ayla_command_propagates_failure_exit_code(monkeypatch) -> None:
+def test_bare_ayla_command_quits_repl_after_q(monkeypatch) -> None:
     import importlib
 
     cli_main = importlib.import_module("ayla_cli.__main__")
-    monkeypatch.setattr(cli_main, "_exec", lambda command: 1)
+    seen: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(
+        cli_main,
+        "_repl",
+        lambda mode="auto", initial_command=None: (seen.append((mode, initial_command)) or 1),
+    )
     assert cli_main.main(["gr", "open", "missing-group", "chat"]) == 1
+    assert seen == [("auto", "gr open missing-group chat")]
 
 def test_full_screen_update_rewrites_only_changed_page_rows(monkeypatch) -> None:
     import io

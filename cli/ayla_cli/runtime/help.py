@@ -65,7 +65,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("v image <路径>", "发送房间图片（不播放）"),
             ("v leave / v rejoin", "离开 / 重新加入"),
             ("v create [--name ...] [--visibility ...]", "创建语音房"),
-            ("v delete [n|id]", "删除自己的语音房"),
+            ("v delete [<id>]", "删除自己的语音房（房间页可省略 id）"),
             ("v kick <用户id> / v transfer <用户id>", "移出 / 转让房主"),
             ("v studio", "我的语音房"),
         ],
@@ -94,7 +94,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("p mine / p user <id>", "我的帖子 / 指定用户帖子"),
             ("p create [--title ...] [--content ...]", "发帖"),
             ("p edit [--title ...] [--content ...]", "编辑当前帖子"),
-            ("p delete [n|id]", "删除帖子"),
+            ("p delete --yes", "删除当前帖子（需在帖子详情页）"),
             ("p comment <内容>", "评论当前帖子"),
             ("p reply <评论id> <内容>", "回复评论"),
         ],
@@ -108,7 +108,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("g create [--name ...] [--visibility ...]", "创建桌游室"),
             ("g leave / g members", "离开 / 成员"),
             ("g kick <用户id> / g transfer <用户id>", "移出 / 转让房主"),
-            ("g delete [n|id]", "删除桌游室"),
+            ("g delete --yes", "删除当前桌游室（需在房间页）"),
         ],
     ),
     (
@@ -116,6 +116,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "消息中心",
         [
             ("m", "私信列表"),
+            ("chats", "私信列表（同 m）"),
             ("m friends", "好友列表"),
             ("m requests", "认证消息（好友申请/群邀请/入群申请/退群通知）"),
             ("m open <用户id>", "打开私信"),
@@ -164,6 +165,9 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("n", "更早/下一页"),
             ("r", "刷新当前页"),
             ("st", "只看状态栏"),
+            ("tab <tab>", "群页/消息中心切 tab（逐级导航）"),
+            ("e / t", "跳到最新 / 顶部（聊天页）"),
+            ("wait [--timeout 10s]", "等 WS 变化或超时后刷新"),
             ("q", "退出"),
             ("?", "本帮助；? <主题> 查看单节"),
         ],
@@ -189,10 +193,11 @@ def help_text(topic: str | None = None) -> str:
         lines.append("")
     if not chosen or chosen == "common":
         lines.append(
-            "索引 n 从当前页第 1 行开始；也可用 c1/g1 或后端 id。"
+            "列表用后端主键寻址（私信/好友/成员用用户 id）；不再使用行号索引。"
         )
         lines.append(
-            "命令可逐级叠加，例如进入页面后继续输入该页命令；命令可带或不带前导斜杠。"
+            "命令可逐级叠加，例如 gr -> tab 语音 -> open <房间id>；chats -> open <用户id>。"
+            "命令可带或不带前导斜杠；REPL 内也可用 ayla 开头的完整命令。"
         )
     return "\n".join(lines).rstrip()
 

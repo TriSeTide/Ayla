@@ -69,6 +69,7 @@ COMMAND_ALIASES: dict[str, str] = {
     "reply": "reply",
     "recall": "recall",
     "poke": "poke",
+    "tab": "tab",
     "b": "back",
     "back": "back",
     "n": "next",

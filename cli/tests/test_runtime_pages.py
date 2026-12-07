@@ -826,6 +826,45 @@ def test_gr_subgroup_can_send_text_in_one_command(tmp_path):
         runtime.close()
 
 
+def test_progressive_navigation_gr_tab_open(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        assert runtime.execute("gr").page.route == "/groups"
+        assert runtime.execute("tab 语音").page.route == "/group/g1/voice"
+        assert runtime.execute("open v1").page.route == "/voice/v1"
+
+        runtime.execute("h")
+        assert runtime.execute("gr").ok
+        assert runtime.execute("open g1").page.route == "/group/g1/chat"
+        assert runtime.execute("tab posts").page.route == "/group/g1/posts"
+        assert runtime.execute("open p1").page.route == "/posts/p1"
+    finally:
+        runtime.close()
+
+
+def test_progressive_chats_and_message_tabs(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        assert runtime.execute("chats").page.route == "/messages"
+        assert runtime.execute("tab 好友").page.route == "/messages/friends"
+        assert runtime.execute("tab 认证").page.route == "/messages/requests"
+        assert runtime.execute("tab 私信").page.route == "/messages"
+        assert runtime.execute("open u2").page.route == "/chat/c1"
+    finally:
+        runtime.close()
+
+
+def test_tab_requires_a_group_or_message_page(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("h")
+        result = runtime.execute("tab 语音")
+        assert not result.ok
+        assert "tab" in result.error
+    finally:
+        runtime.close()
+
+
 def test_group_tabs_all_scenes(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:

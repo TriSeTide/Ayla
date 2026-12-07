@@ -310,6 +310,21 @@ def test_message_recall_and_read_update_page():
     assert "[已撤回]" in runtime._state.current.text
 
 
+def test_one_socket_offline_keeps_connection_online():
+    page = make_group_chat_page()
+    runtime = FakeRuntime(page)
+    WsBridge.attach(runtime)
+
+    runtime._on_ws_status("online", "chat")
+    runtime._on_ws_status("online", "presence")
+    runtime._on_ws_status("offline", "presence")
+    assert runtime._state.connection == "online"
+    assert runtime._state.current.status.connection == "online"
+
+    runtime._on_ws_status("offline", "chat")
+    assert runtime._state.connection == "offline"
+
+
 def test_status_change_updates_page_and_notifies():
     page = make_group_chat_page()
     runtime = FakeRuntime(page)

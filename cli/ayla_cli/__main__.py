@@ -2,7 +2,8 @@
 
 Usage:
   ayla                 interactive REPL (persistent runtime)
-  ayla <命令...>       one-shot: run the command and print the resulting page
+  ayla <命令...>       enter Ayla, run the command once and land on its page,
+                       then stay interactive
                        e.g. ayla gr open <群id> chat / ayla gr open <群id> chat text 你好
   ayla mcp             stdio MCP server exposing ayla_exec/ayla_read
   ayla exec "..."      one-shot command (explicit wrapper, same as above)
@@ -13,9 +14,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import getpass
 import re
 import sys
+import time
 from typing import Sequence
 
 from .config import DEFAULT_WIDTH, SESSION_PATH, get_base_url, set_base_url
@@ -208,7 +211,17 @@ def _cmd_register(args) -> int:
         client.close()
 
 
-def _repl(screen_mode: str = "auto") -> int:
+def _strip_ayla_prefix(command: str) -> str:
+    """Allow "ayla gr open ..." inside the REPL exactly like "gr open ..."."""
+    text = command.strip()
+    if text.lower() == "ayla":
+        return "h"
+    if text[:5].lower() == "ayla ":
+        return text[5:].strip()
+    return text
+
+
+def _repl(screen_mode: str = "auto", initial_command: str | None = None) -> int:
     runtime, client = _build_runtime()
     from .render.screen import FullScreen, HotRedraw
 
@@ -217,6 +230,20 @@ def _repl(screen_mode: str = "auto") -> int:
     )
     screen = FullScreen(force=use_screen)
     hot: HotRedraw | None = None
+    # An error page is sticky: the one-second clock tick must not replace it
+    # with the previous page before the user has read the message.
+    pinned: dict[str, object] = {"page": None}
+
+    def _current_page():
+        page = pinned.get("page")
+        if page is not None:
+            page = copy.deepcopy(page)
+            status = getattr(page, "status", None)
+            if status is not None:
+                status.clock = time.strftime("%H:%M:%S")
+            return page
+        return runtime.read()
+
     try:
         if not _ensure_login(client, interactive=True):
             return 2
@@ -224,7 +251,7 @@ def _repl(screen_mode: str = "auto") -> int:
         # Full-screen REPL repaints the current Page after WS/state changes,
         # coalescing bursts over ~200ms. Line/pipe mode is inert and never
         # auto-appends.
-        hot = HotRedraw(runtime, screen, interval=0.2).start()
+        hot = HotRedraw(runtime, screen, interval=0.2, read_page=_current_page).start()
         # A fresh Runtime has rev=0 even though its blank page route is "/".
         # Always load the home page once after login so the first screen is useful.
         initial = runtime.read()
@@ -233,6 +260,11 @@ def _repl(screen_mode: str = "auto") -> int:
             screen.draw(first.page)
         else:
             screen.draw(initial)
+        if initial_command:
+            first = runtime.execute(_strip_ayla_prefix(initial_command), timeout=15)
+            screen.draw(first.page)
+            if (first.page.data or {}).get("quit"):
+                return 0
         while True:
             try:
                 if hot is not None:
@@ -246,13 +278,17 @@ def _repl(screen_mode: str = "auto") -> int:
             finally:
                 if hot is not None:
                     hot.set_awaiting_input(False)
-            command = line.strip()
+            command = _strip_ayla_prefix(line)
             if not command:
                 screen.draw(runtime.read())
                 continue
             if command.lstrip("/").lower() in ("q", "quit"):
                 break
+            pinned["page"] = None
             result = runtime.execute(command, timeout=15)
+            # Keep failures on screen until the next command instead of letting
+            # the next clock tick restore the old page.
+            pinned["page"] = None if result.ok else result.page
             # The error block already lives in the Page body and is rendered
             # exactly once by the renderer. Do NOT mirror it to stderr: that
             # produced the duplicated "[错误]" seen in the REPL.
@@ -356,7 +392,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     direct = _direct_command(argv)
     if direct is not None:
-        return _exec(direct)
+        # Stay inside Ayla: run the command once, land on its page, then keep
+        # the interactive REPL alive (the previous behaviour exited immediately).
+        raw = list(sys.argv[1:] if argv is None else argv)
+        mode = "plain" if "--plain" in raw else ("screen" if "--screen" in raw else "auto")
+        return _repl(mode, initial_command=direct)
 
     args = build_parser().parse_args(argv)
     if args.cmd == "mcp":

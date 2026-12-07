@@ -124,6 +124,7 @@ class WsBridge:
         self._presence_status: dict[str, str] = {}
         self._favorites: dict[str, Any] = {}
         self._me_id: str | None = None
+        self._channel_states: dict[str, str] = {}
         self._active_live_channel: str | None = None
         self._active_voice_channel: str | None = None
         self._lock = getattr(runtime, "_lock", None) or threading.RLock()
@@ -213,17 +214,31 @@ class WsBridge:
             self._publish(change)
 
     def handle_status(self, status: Any, channel: str | None = None) -> None:
-        """Receive a connection state change from a socket client."""
+        """Receive a connection state change from one socket client.
+
+        Sockets are aggregated per channel: a voice/live/presence socket that
+        closes must not flip the whole status bar to 离线 while the chat socket
+        is still healthy.
+        """
         connection = status
         if isinstance(status, dict):
             connection = status.get("connection") or status.get("status")
         connection = _as_text(connection).lower()
         if connection not in ("online", "connecting", "offline"):
             return
+        channel = _as_text(channel) or "chat"
         with self._locked():
             state = self._state()
             if state is None:
                 return
+            self._channel_states[channel] = connection
+            values = set(self._channel_states.values())
+            if "online" in values:
+                connection = "online"
+            elif "connecting" in values:
+                connection = "connecting"
+            else:
+                connection = "offline"
             old = _as_text(getattr(state, "connection", "")) or "offline"
             setattr(state, "connection", connection)
             page = getattr(state, "current", None)
@@ -641,9 +656,9 @@ class WsBridge:
         if user_id and status in ("online", "offline"):
             self._presence[user_id] = status
             setattr(state, "presence", dict(self._presence))
-            if self._me_id and user_id == self._me_id:
-                setattr(state, "connection", "online" if status == "online" else "offline")
-                changed.append("status")
+            # Deliberately do NOT map "my presence" onto the transport
+            # connection: a stale server-side presence.offline for this account
+            # must not paint the status bar 离线 while the socket is healthy.
             if page is not None:
                 page.data = dict(page.data or {})
                 presence = dict(page.data.get("presence") or {})

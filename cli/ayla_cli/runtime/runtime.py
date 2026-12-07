@@ -390,6 +390,9 @@ class Runtime:
         self._last_seqs: dict[str, int] = {}
         self._ws_online_seen = False
         self._ws_initial_subscribed = False
+        # Per-socket connection state (chat/presence/live/voice).  A single
+        # socket going offline must not make the whole status bar say 离线.
+        self._ws_channel_states: dict[str, str] = {}
         self._base_ws_event = self._on_ws_event
         for stacked in self._state.stack.entries:
             stacked_data = stacked.data or {}
@@ -708,6 +711,8 @@ class Runtime:
             return self._cmd_home(parsed)
         if name == "groups":
             return self._cmd_groups(parsed)
+        if name == "tab":
+            return self._cmd_tab(parsed)
         if name == "chats":
             return self._cmd_chats(parsed)
         if name == "messages":
@@ -834,6 +839,47 @@ class Runtime:
         )
         return self._navigate(page)
 
+    def _cmd_tab(self, parsed: ParsedCommand) -> Page:
+        """Layer-3 navigation: ``gr`` -> ``tab 语音`` -> ``open 1``.
+
+        Works on a group page (switches the group tab) and on a message-center
+        page (switches 私信 / 好友 / 认证).
+        """
+        if not parsed.args:
+            raise make_error("INVALID_COMMAND", "用法：tab <chat|voice|live|posts|games|info>")
+        name = str(parsed.args[0]).strip()
+        page = self._state.current
+        data = dict(page.data or {}) if page is not None else {}
+        view = str(data.get("view") or "")
+        route = str(getattr(page, "route", "") or "")
+        if view == "groups":
+            groups = self._page_has_list(page, "groups") or self._list_conversations("group")
+            if not groups:
+                raise make_error("NOT_FOUND", "还没有加入任何群")
+            conv = dict(groups[0])
+            conv_id = str(conv.get("id") or "")
+            if not conv_id:
+                raise make_error("NOT_FOUND", "群会话缺少 id")
+            return self._open_group_tab(conv_id, name, parsed, conv=conv)
+        if view.startswith("group_") or route.startswith("/group/"):
+            conv_id, conv = self._current_group_context()
+            return self._open_group_tab(str(conv_id), name, parsed, conv=conv)
+        if view in ("messages", "friends", "requests"):
+            mapped = {
+                "私信": "private",
+                "好友": "friends",
+                "认证": "requests",
+                "private": "private",
+                "friends": "friends",
+                "requests": "requests",
+            }.get(name.lower(), name.lower())
+            if mapped not in ("private", "friends", "requests"):
+                raise make_error("INVALID_COMMAND", "消息中心 tab 只能是 私信|好友|认证")
+            return self._cmd_messages(ParsedCommand(raw=f"m {mapped}", name="messages", args=[mapped]))
+        raise make_error(
+            "INVALID_COMMAND",
+            "当前页面没有 tab；先 gr 或 m 进入分组页",
+        )
     def _cmd_groups(self, parsed: ParsedCommand) -> Page:
         if parsed.args:
             sub = parsed.args[0].lower()
@@ -977,13 +1023,13 @@ class Runtime:
         target = parsed.args[0]
         page = self._state.current
         view = str((page.data or {}).get("view") or "") if page is not None else ""
-        if view in ("voice", "voice_room", "voice_studio"):
+        if view in ("voice", "voice_room", "voice_studio", "group_voice"):
             return self._open_voice_room(target, parsed)
-        if view in ("live", "live_room", "live_studio"):
+        if view in ("live", "live_room", "live_studio", "group_live"):
             return self._open_live_room(target, parsed)
-        if view in ("games", "game_room"):
+        if view in ("games", "game_room", "group_games"):
             return self._open_game_room(target, parsed)
-        if view in ("posts", "posts_mine", "user_posts"):
+        if view in ("posts", "posts_mine", "user_posts", "group_posts"):
             return self._open_post(target, parsed)
         if view == "search":
             return self._open_search_result(target, parsed)
@@ -5660,13 +5706,13 @@ class Runtime:
                 str(base_url),
                 str(token),
                 on_event=self._on_ws_event,
-                on_state=self._on_ws_status,
+                on_state=lambda state: self._on_ws_status(state, "chat"),
             )
             presence = presence_cls(
                 str(base_url),
                 str(token),
                 on_event=self._on_ws_event,
-                on_state=self._on_ws_status,
+                on_state=lambda state: self._on_ws_status(state, "presence"),
             )
             chat.connect()
             presence.connect()
@@ -5728,7 +5774,7 @@ class Runtime:
                 token,
                 str(room_id),
                 on_event=self._on_ws_event,
-                on_state=self._on_ws_status,
+                on_state=lambda state: self._on_ws_status(state, "live"),
             )
             handle.connect()
         except Exception as exc:
@@ -5754,7 +5800,7 @@ class Runtime:
                 base_url,
                 token,
                 on_event=self._on_ws_event,
-                on_state=self._on_ws_status,
+                on_state=lambda state: self._on_ws_status(state, "voice"),
             )
             handle.connect()
             handle.subscribe([str(room_id)])
@@ -5765,14 +5811,25 @@ class Runtime:
         self._voice_ws_handle = handle
         self._ws_handles.append(handle)
 
-    def _on_ws_status(self, status: Any) -> None:
+    def _on_ws_status(self, status: Any, channel: str = "chat") -> None:
+        """Aggregate one socket's state; online wins over one dead socket."""
         with self._cond:
             if isinstance(status, dict):
                 status = status.get("connection") or status.get("status")
-            if status in ("online", "connecting", "offline"):
-                self._state.connection = str(status)
-                if str(status) == "online":
-                    self._prime_conversations()
+            value = str(status or "").lower()
+            if value not in ("online", "connecting", "offline"):
+                return
+            self._ws_channel_states[str(channel)] = value
+            states = set(self._ws_channel_states.values())
+            if "online" in states:
+                aggregate = "online"
+            elif "connecting" in states:
+                aggregate = "connecting"
+            else:
+                aggregate = "offline"
+            self._state.connection = aggregate
+            if aggregate == "online":
+                self._prime_conversations()
             self._change_counter += 1
             self._cond.notify_all()
 
