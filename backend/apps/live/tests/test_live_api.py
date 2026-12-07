@@ -14,7 +14,7 @@ def _create_via_api(client, title="爱莉的午后"):
 def test_create_channel_returns_stream_urls(auth_client, settings):
     """创建 → 201，返回 stream_key/rtmp/hls/flv；status=idle。"""
     # 拉流地址（2026-11-01）：hls/flv 走 LIVE_PULL_* 而不是 SRS_PLAY_URL #
-    # 线上 SRS_PLAY_URL 指向的 live.trise.top:7882 被阿里云按 SNI 拦截未备案域名，
+    # 线上 SRS_PLAY_URL 指向的 live.example.com:7882 被阿里云按 SNI 拦截未备案域名，
     # 因此 hls_url/flv_url 必须来自「裸 IP 直连」配置；这里固定它以便断言。
     settings.SRS_RTMP_URL = "rtmp://127.0.0.1:1935/live"
     settings.SRS_PLAY_URL = "http://127.0.0.1:8080/live"

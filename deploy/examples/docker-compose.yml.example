@@ -95,7 +95,7 @@ services:
       retries: 12
 
   # SRS 流媒体：RTMP 1935 由 frpc 穿透（OBS 推流）；
-  # HTTPS 8089 播放（HLS/FLV）走 nginx 反代 /live/（https://frp.volx.top/live）。
+  # HTTPS 8089 播放（HLS/FLV）走 nginx 反代 /live/（https://frp.example.net/live）。
   srs:
     image: ossrs/srs:5
     container_name: ayla-srs

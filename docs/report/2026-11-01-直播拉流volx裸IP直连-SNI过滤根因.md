@@ -6,9 +6,9 @@
 
 ## 1. 结论先说
 
-1. **2026-10-18 的结论是误判。** 当时把 `live.trise.top:7882` 拉流失败归因于
+1. **2026-10-18 的结论是误判。** 当时把 `live.example.com:7882` 拉流失败归因于
    「mbedTLS 与该端口的 TLS 兼容性问题」，因此把播放地址改写到 API 同源（樱花
-   `s.ayla.trise.top:26211`）。真实根因是**阿里云 ICP 备案过滤器按 SNI 拦截**。
+   `s.ayla.example.com:26211`）。真实根因是**阿里云 ICP 备案过滤器按 SNI 拦截**。
 2. **裸 IP `https://47.108.85.223:7882` 直连可用**（不发 SNI，不触发过滤）。
 3. Windows 侧裸 IP **不需要任何证书特殊配置**即能起播（随包 ffmpeg 默认不校验证书）。
 4. 移动端（ExoPlayer / AVPlayer）**本期不动**，继续走樱花；等 volx 换带 IP SAN 的证书再切。
@@ -19,24 +19,24 @@
 
 | 目标 | 客户端 | 结果 |
 | --- | --- | --- |
-| `live.trise.top:7882` | curl（schannel） | `failed to receive handshake` |
-| `live.trise.top:7882` | Dart / boringssl | `Connection terminated during handshake` |
-| `live.trise.top:7882` | mpv / ffmpeg | `tls: mbedtls_ssl_handshake returned -0x4e` |
+| `live.example.com:7882` | curl（schannel） | `failed to receive handshake` |
+| `live.example.com:7882` | Dart / boringssl | `Connection terminated during handshake` |
+| `live.example.com:7882` | mpv / ffmpeg | `tls: mbedtls_ssl_handshake returned -0x4e` |
 | `47.108.85.223:7882`（裸 IP，无 SNI） | openssl | 握手成功，证书链完整 |
 | `47.108.85.223:7882`（裸 IP，无 SNI） | Dart / boringssl | 握手成功（仅 IP 主机名不匹配） |
 | `47.108.85.223:7882`（裸 IP，无 SNI） | mpv / ffmpeg | 握手成功，取到 HTTP 响应 |
 
-关键对照：`curl --resolve live.trise.top:7882:47.108.85.223`（强制真实 IP + 仍发
+关键对照：`curl --resolve live.example.com:7882:47.108.85.223`（强制真实 IP + 仍发
 SNI）**同样失败** ⇒ 排除「DNS 解析到别处」的解释，确认是 SNI 触发拦截。
 
-注意：本机 DNS 把 `live.trise.top` 解析到 `198.18.0.x`（本地代理的 fake-ip 段），
+注意：本机 DNS 把 `live.example.com` 解析到 `198.18.0.x`（本地代理的 fake-ip 段），
 所以直接用域名连接并不能到达真实服务器；这也是必须用裸 IP 的另一个独立原因。
 
 ## 3. 证书事实（同一时间实测）
 
 `47.108.85.223:7882` 出示的是 Let's Encrypt 证书：
-- `CN = trise.top`
-- `SAN = *.trise.top, s.ayla.trise.top, trise.top`（**没有 IP SAN**）
+- `CN = example.com`
+- `SAN = *.example.com, s.ayla.example.com, example.com`（**没有 IP SAN**）
 
 因此用 IP 连接必然 hostname mismatch。各端表现：
 
@@ -72,17 +72,17 @@ SNI）**同样失败** ⇒ 排除「DNS 解析到别处」的解释，确认是 
 | 文件 | 改动 |
 | --- | --- |
 | `Ayla/flutter/lib/core/net/live_play_url.dart` | 新增 `kAylaVolxPullHost` / `kAylaVolxPullPort` / `kAylaVolxPullSniHost`、`aylaUsesVolxPullDirect()`、`aylaIsVolxPullHost()`；`aylaNormalizeLivePlayUrl` 按平台分派 |
-| `Ayla/flutter/lib/player/platforms/media_kit_impl.dart` | `attach` 中识别 volx URL 后下发 `stream-lavf-o verifyhost=live.trise.top` |
+| `Ayla/flutter/lib/player/platforms/media_kit_impl.dart` | `attach` 中识别 volx URL 后下发 `stream-lavf-o verifyhost=live.example.com` |
 | `Ayla/flutter/test/live_play_url_volx_test.dart` | 新增 12 条契约用例 |
 
 行为矩阵：
 
 | 平台 | 上游地址 | 归一结果 |
 | --- | --- | --- |
-| Windows | `https://live.trise.top:7882/live/k.m3u8` | `https://47.108.85.223:7882/live/k.m3u8` |
+| Windows | `https://live.example.com:7882/live/k.m3u8` | `https://47.108.85.223:7882/live/k.m3u8` |
 | Windows | 同上 + `?hls_ctx=abc` | 保留 query |
 | Windows | 已配置 / 未配置 `AYLA_API_BASE` | **都是 volx**（不再依赖配置） |
-| Android / iOS | 配置了远端 API | `https://s.ayla.trise.top:26211/live/...`（樱花，保持不变） |
+| Android / iOS | 配置了远端 API | `https://s.ayla.example.com:26211/live/...`（樱花，保持不变） |
 | Android / iOS | 未配置 | 原样返回（本地开发语义不变） |
 | 任意 | 非 `/live/` 路径 | 原样返回 |
 
@@ -108,12 +108,12 @@ SNI）**同样失败** ⇒ 排除「DNS 解析到别处」的解释，确认是 
 ## 8. 如何复现本次诊断
 
 ```bash
-# 1) 裸 IP 的证书与链（应为 Let's Encrypt，SAN 只有 *.trise.top）
+# 1) 裸 IP 的证书与链（应为 Let's Encrypt，SAN 只有 *.example.com）
 echo | openssl s_client -connect 47.108.85.223:7882 2>/dev/null \
   | openssl x509 -noout -subject -ext subjectAltName
 
 # 2) 带 SNI 被拦截（应失败）
-openssl s_client -connect 47.108.85.223:7882 -servername live.trise.top </dev/null
+openssl s_client -connect 47.108.85.223:7882 -servername live.example.com </dev/null
 
 # 3) mpv 侧默认不校验证书（三个必坏证书都应握手成功）
 #    用任意 mpv/ffmpeg 打开 https://expired.badssl.com/ 观察是否出画面

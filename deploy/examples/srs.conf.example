@@ -6,8 +6,8 @@
 # /usr/local/srs/conf/cert。
 #
 # 数据流：
-#   OBS --rtmp://live.trise.top:1935/live/{key}--> SRS（推流，朋友 frp 1935）
-#   播放 --https://live.trise.top:7882/live/{key}.m3u8|.flv--> nginx 8443
+#   OBS --rtmp://live.example.com:1935/live/{key}--> SRS（推流，朋友 frp 1935）
+#   播放 --https://live.example.com:7882/live/{key}.m3u8|.flv--> nginx 8443
 #          --https://127.0.0.1:8089--> SRS HTTPS
 #   backend 经 http://127.0.0.1:1985 查询流状态
 # 无 WebRTC（RTC 需 UDP，frp 源地址改写后不可用）。

@@ -66,7 +66,7 @@
 - **启动崩溃根因（已修）**：`initState` 里 `_log` 调 `ScrollController.animateTo`（未 attach 时断言崩溃）。
   修复：`if (!_scroll.hasClients) return;`。（此前每次启动都崩，曾被误读为无害堆栈）
 - 本地 web 语音连不上根因（已修）：`Ayla/web` 无 `.env`，`VITE_VOICE_DIRECT_WS` 走默认生产隧道
-  `wss://live.trise.top:7881`。新建 `web/.env.local`：`VITE_VOICE_DIRECT_WS=wss://127.0.0.1:5173`
+  `wss://live.example.com:7881`。新建 `web/.env.local`：`VITE_VOICE_DIRECT_WS=wss://127.0.0.1:5173`
   （vite /ws 代理 → 8100，同源 wss 免混合内容；代理链路已实测握手成功）。重启 vite 生效。
 - `backend/.env`：SRS 局域网地址已更新到 **192.168.110.29**（Play/RTMP 两处；此前 192.168.1.2→1.8→110.29）。
   ⚠ **.env 改动需重启 daphne 进程才生效**（进程启动时载入环境变量）——2026-09-17 实测：

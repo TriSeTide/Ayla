@@ -9,7 +9,7 @@
 - Flutter：`E:/flutter-3.47.4/bin/flutter.bat`，Dart：`.../dart.bat`
 - 手机：`adb -s 10AD542KZ100277`（vivo V2243A / Android 16 / 1080x2400 / 480dpi）
 - 模拟器：`emulator-5554`（**不可用于验证悬浮球**：第二个 FlutterView 会 raster SIGSEGV）
-- 构建：`flutter build apk --debug --android-skip-build-dependency-validation --build-number 999 --dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211`
+- 构建：`flutter build apk --debug --android-skip-build-dependency-validation --build-number 999 --dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211`
   （必须 `--build-number 999` 才能覆盖手机上 build 45 的正式版；用户不允许卸载正式版）
 - 测试账号：`test / 12345678`（远程后端）
 - 模拟器系统手写输入法会吞输入：`adb shell settings put secure stylus_handwriting_enabled 0`

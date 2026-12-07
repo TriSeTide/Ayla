@@ -26,7 +26,7 @@ void main() {
           isFalse);
       expect(
           aylaIsLocalVideoPath(
-              'https://s.ayla.trise.top:26211/api/v1/media/x/content'),
+              'https://s.ayla.example.com:26211/api/v1/media/x/content'),
           isFalse);
     });
 

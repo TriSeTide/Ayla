@@ -10,7 +10,7 @@
 #   4. SPA 路由回退
 #   5. 拉流独立入口 127.0.0.1:8443（仅 /live/*.m3u8|flv|ts -> SRS 8089）
 # 仅监听 127.0.0.1：公网访问全部经 frpc 穿透（樱花 26211 -> 本机 443；
-#   朋友 frp live.trise.top:7881 -> 本机 443 语音 WS、:7882 -> 本机 8443 拉流）。
+#   朋友 frp live.example.com:7881 -> 本机 443 语音 WS、:7882 -> 本机 8443 拉流）。
 # 历史：LiveKit 已于 2026-09-12 退役（语音改走 ws 音频中继，见 web/src/livekit/wsRelayRoom.ts）。
 
 upstream ayla_backend {
@@ -28,8 +28,8 @@ server {
     listen 127.0.0.1:443 ssl;
     server_name _;
 
-    ssl_certificate     /etc/nginx/certs/trise-cert.pem;
-    ssl_certificate_key /etc/nginx/certs/trise-key.pem;
+    ssl_certificate     /etc/nginx/certs/site-cert.pem;
+    ssl_certificate_key /etc/nginx/certs/site-key.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     root /usr/share/nginx/html;
@@ -93,7 +93,7 @@ server {
 
     # 直播拉流（HLS/FLV）——与应用同源，客户端不必再直连独立拉流端口。
     # 背景（2026-10-18）：原生播放器（media_kit/mpv、ExoPlayer、AVPlayer）在部分网络
-    # 对 live.trise.top:7882 的 TLS 握手被中间设备重置（web 走浏览器栈正常）；
+    # 对 live.example.com:7882 的 TLS 握手被中间设备重置（web 走浏览器栈正常）；
     # 同源 /live/ 由本块 → SRS 8089，实测可正常起播。客户端侧由
     # core/net/live_play_url.dart 把 hls_url/flv_url 归一到 API 同源。
     location ~ ^/live/.+\.(m3u8|flv|ts)$ {
@@ -134,9 +134,9 @@ server {
     listen 127.0.0.1:8443 ssl;
     server_name _;
 
-    # 拉流入口（live.trise.top / 或 IP 直连），用 trise 的 LE 证书（SAN 覆盖 live.trise.top）
-    ssl_certificate     /etc/nginx/certs/trise-cert.pem;
-    ssl_certificate_key /etc/nginx/certs/trise-key.pem;
+    # 拉流入口（live.example.com / 或 IP 直连），用 站点的 LE 证书（SAN 覆盖 live.example.com）
+    ssl_certificate     /etc/nginx/certs/site-cert.pem;
+    ssl_certificate_key /etc/nginx/certs/site-key.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     absolute_redirect off;
@@ -161,7 +161,7 @@ server {
 # ---- Cloudflare Tunnel 专用入口（纯 HTTP，无 TLS）----
 # cloudflared 回源 http://127.0.0.1:8080，TLS 与证书由 Cloudflare 边缘负责。
 # 与 443 块的两点关键区别：
-#   1. 不依赖本机证书 —— trise 的 LE 证书是走阿里云 DNS-01 签的，
+#   1. 不依赖本机证书 —— 站点的 LE 证书是走阿里云 DNS-01 签的，
 #      NS 迁到 Cloudflare 后续签链路已断，不能把公网入口绑在它身上。
 #   2. 不做端口跳转 —— CF 只暴露 443，任何带 :26211 的 301 都会把用户打死。
 # X-Forwarded-Proto 固定为 https：CF 边缘已终止 TLS，若不固定 Django 会生成 http 链接。
@@ -219,7 +219,7 @@ server {
 
     # 直播拉流（HLS/FLV）——与应用同源，客户端不必再直连独立拉流端口。
     # 背景（2026-10-18）：原生播放器（media_kit/mpv、ExoPlayer、AVPlayer）在部分网络
-    # 对 live.trise.top:7882 的 TLS 握手被中间设备重置（web 走浏览器栈正常）；
+    # 对 live.example.com:7882 的 TLS 握手被中间设备重置（web 走浏览器栈正常）；
     # 同源 /live/ 由本块 → SRS 8089，实测可正常起播。客户端侧由
     # core/net/live_play_url.dart 把 hls_url/flv_url 归一到 API 同源。
     location ~ ^/live/.+\.(m3u8|flv|ts)$ {

@@ -1,5 +1,5 @@
 # ============================================================================
-# frpc 客户端配置模板（朋友 frps 节点：frp.volx.top:2101）
+# frpc 客户端配置模板（朋友 frps 节点：frp.example.net:2101）
 # ----------------------------------------------------------------------------
 # 实际文件位于服务器 ~/frp/frpc.toml，权限 600（含 token），**不提交仓库**。
 # 本模板仅作部署参考；token 用占位符。
@@ -16,7 +16,7 @@
 #   - LiveKit 退役前占用的 7882/tcp、7881/udp 隧道已删除。
 # ============================================================================
 
-serverAddr = "frp.volx.top"
+serverAddr = "frp.example.net"
 serverPort = 2101
 
 auth.method = "token"
@@ -59,7 +59,7 @@ localPort = 8443
 remotePort = 7882
 
 # 语音 WS 中继（Opus over WebSocket over TCP）
-# wss://live.trise.top:7881 -> 本机 nginx 443（TLS 终结）-> daphne 8100
+# wss://live.example.com:7881 -> 本机 nginx 443（TLS 终结）-> daphne 8100
 [[proxies]]
 name = "ayla-voice-ws"
 type = "tcp"

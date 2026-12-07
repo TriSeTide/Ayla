@@ -15,9 +15,9 @@
 
 | # | 职责 | 现网证据 | 摆脱它需要什么 |
 | --- | --- | --- | --- |
-| 1 | **权威 DNS**（`trise.top` 全部解析） | NS = `elaine/benedict.ns.cloudflare.com`（注册局实测，TTL 21600） | 把 NS 改回阿里云云解析（注册商就在阿里云，可自行改） |
-| 2 | **免端口网页入口** `https://ayla.trise.top` | `CNAME ayla.trise.top → <uuid>.cfargotunnel.com`（橙云）→ cloudflared → 本机 `127.0.0.1:8080` | 一个**能绑 443 的公网 IP** |
-| 3 | **边缘 TLS 证书**（`ayla.trise.top`） | CF Universal SSL，自动 | 不需要替代——入口改用自己 nginx 终结即可 |
+| 1 | **权威 DNS**（`example.com` 全部解析） | NS = `elaine/benedict.ns.cloudflare.com`（注册局实测，TTL 21600） | 把 NS 改回阿里云云解析（注册商就在阿里云，可自行改） |
+| 2 | **免端口网页入口** `https://ayla.example.com` | `CNAME ayla.example.com → <uuid>.cfargotunnel.com`（橙云）→ cloudflared → 本机 `127.0.0.1:8080` | 一个**能绑 443 的公网 IP** |
+| 3 | **边缘 TLS 证书**（`ayla.example.com`） | CF Universal SSL，自动 | 不需要替代——入口改用自己 nginx 终结即可 |
 | 4 | **DNS-01 续签通道** | acme.sh `Le_Webroot='dns_cf'` + CF API Token | NS 迁走后换 `dns_ali` |
 
 ### 0.2 为什么"现在脱不掉"
@@ -25,7 +25,7 @@
 - **Jetson 在 NAT 后**，没有公网 IP，80/443 无从谈起。
 - **两台 frps 都不提供 80/443**：
   - 朋友那台 `47.108.85.223` 是**中国大陆阿里云 ECS** —— 未备案域名用 80/443 对外服务会被拦截，这正是整套方案一直在用非标端口（1935/7881/7882/26211）的根本原因；
-  - 樱花 `frp-one.com` 是共享节点，不给 80/443。
+  - 樱花 `frp-provider.example.net` 是共享节点，不给 80/443。
 - ⇒ 免端口只能靠一个**境外边缘代理**实现；而 CF Tunnel 的 hostname 路由**要求域名托管在 CF 账户内** ⇒ **NS 必须留在 CF**。
 
 > 换句话说：「免端口入口」和「NS 离开 CF」在现阶段互斥。这两件事都想要，就必须先有公网。
@@ -37,9 +37,9 @@
 ```
 CF 控制台里能建 NS 记录（Type 下拉有 NS，保存成功），但权威层不吐：
   查 172.64.35.205 / 173.245.59.1 / 108.162.192.1（三台 CF 任播一致）
-    _delegtest.trise.top/NS  → ENODATA
-    delegtest.trise.top/NS   → ENODATA     （换掉下划线也一样，排除干扰项）
-    trise.top/SOA            → benedict.ns.cloudflare.com   （确认查的就是 CF 权威）
+    _delegtest.example.com/NS  → ENODATA
+    delegtest.example.com/NS   → ENODATA     （换掉下划线也一样，排除干扰项）
+    example.com/SOA            → benedict.ns.cloudflare.com   （确认查的就是 CF 权威）
 ```
 
 **结论**：只要 NS 还在 CF，DNS-01 就必须通过 CF 完成（CF API Token 或人工贴 TXT）。
@@ -69,13 +69,13 @@ CF 控制台里能建 NS 记录（Type 下拉有 NS，保存成功），但权�
 新入口要用同一个域名，所以 SAN 不用改——现证书已经覆盖：
 
 ```
-$ openssl x509 -in ~/Elysia/ayla-deploy/nginx/certs/trise-cert.pem -noout -ext subjectAltName
-    DNS:*.trise.top, DNS:s.ayla.trise.top, DNS:trise.top
+$ openssl x509 -in ~/Elysia/ayla-deploy/nginx/certs/site-cert.pem -noout -ext subjectAltName
+    DNS:*.example.com, DNS:s.ayla.example.com, DNS:example.com
 ```
 
-如果你的新入口用了**第三个名字**（如 `new.trise.top`），必须先把它加进 SAN 再切 DNS。
-加 SAN 的做法：`~/.acme.sh/trise.top_ecc/trise.top.conf` 里的 `Le_Alt` 追加
-`,new.trise.top`，然后 `acme.sh --renew -d trise.top --ecc --force`。
+如果你的新入口用了**第三个名字**（如 `new.example.com`），必须先把它加进 SAN 再切 DNS。
+加 SAN 的做法：`~/.acme.sh/example.com_ecc/example.com.conf` 里的 `Le_Alt` 追加
+`,new.example.com`，然后 `acme.sh --renew -d example.com --ecc --force`。
 
 ### 2.2 DNS 记录改向（在 Cloudflare 面板）
 
@@ -92,33 +92,33 @@ $ openssl x509 -in ~/Elysia/ayla-deploy/nginx/certs/trise-cert.pem -noout -ext s
 
 ### 2.3 nginx 侧
 
-`ayla.trise.top` 现在回源到 `127.0.0.1:8080`（纯 HTTP，给 cloudflared 用）。
+`ayla.example.com` 现在回源到 `127.0.0.1:8080`（纯 HTTP，给 cloudflared 用）。
 改成直连后必须让它回源到 **443 的 TLS server** 并正确选证书：
 
-- nginx 里 443 的 `server` 用的是 `server_name _` + `certs/trise-cert.pem`，已覆盖
-  `ayla.trise.top`，**通常无需改动**；
-- 若你希望 `ayla.trise.top` 走独立 server 块（例如想拆开日志/限流），再加 `server_name`。
+- nginx 里 443 的 `server` 用的是 `server_name _` + `certs/site-cert.pem`，已覆盖
+  `ayla.example.com`，**通常无需改动**；
+- 若你希望 `ayla.example.com` 走独立 server 块（例如想拆开日志/限流），再加 `server_name`。
 
 ### 2.4 验证
 
 ```bash
 # 1. 解析是否已切（直查权威，别信本地缓存）
-nslookup -type=a ayla.trise.top 8.8.8.8
-nslookup -type=a ayla.trise.top 223.5.5.5
+nslookup -type=a ayla.example.com 8.8.8.8
+nslookup -type=a ayla.example.com 223.5.5.5
 
 # 2. 证书是否覆盖 + 是否真免端口
-curl -sSI --noproxy '*' https://ayla.trise.top/ | head -3
-echo | openssl s_client -connect ayla.trise.top:443 -servername ayla.trise.top 2>/dev/null \
+curl -sSI --noproxy '*' https://ayla.example.com/ | head -3
+echo | openssl s_client -connect ayla.example.com:443 -servername ayla.example.com 2>/dev/null \
   | openssl x509 -noout -subject -dates
 
 # 3. 确认没有再经过 CF（响应头不应有 cf-ray / server: cloudflare）
-curl -sSI --noproxy '*' https://ayla.trise.top/ | grep -iE 'cf-ray|server'
+curl -sSI --noproxy '*' https://ayla.example.com/ | grep -iE 'cf-ray|server'
 ```
 
 ### 2.5 可选：顺手把非标端口收掉
 
 脱离 CF 之后，**没有"端口是否为 CF 支持端口"的约束了**，可以考虑简化：
-把 `wss://live.trise.top:7881`（语音）与 `https://live.trise.top:7882`（拉流）
+把 `wss://live.example.com:7881`（语音）与 `https://live.example.com:7882`（拉流）
 合并到 443 上用路径区分（nginx 443 块已有 `location /ws/`；`/live/` 目前只在 8443 块里）。
 
 > ⚠️ 当初把 `/live/` 拆到 8443 是**有意的**：让视频胖流量与网页/信令物理隔离。
@@ -134,7 +134,7 @@ DNS-01 需要凭据。**不要用主账号 AccessKey**，建一个最小权限 R
 
 1. 阿里云控制台 → 访问控制 RAM → 用户 → 创建用户（勾选 **OpenAPI 访问**）
 2. 只授两条权限：`AliyunDNSFullAccess`（或更细的 `AliyunDNSReadOnlyAccess` +
-   自定义只写 `trise.top` 的策略）
+   自定义只写 `example.com` 的策略）
 3. 拿到 `AccessKey ID` / `AccessKey Secret`
 
 ### 3.2 acme.sh 切到 `dns_ali`
@@ -151,15 +151,15 @@ printf "SAVED_Ali_Secret='<AccessKey Secret>'\n" >> $A/account.conf
 chmod 600 $A/account.conf
 
 # 把 webroot 从 dns_cf 切成 dns_ali
-CONF=$A/trise.top_ecc/trise.top.conf
+CONF=$A/example.com_ecc/example.com.conf
 cp -a $CONF $CONF.bak-$(date +%Y%m%d-%H%M%S)
 sed -i "s|^Le_Webroot=.*|Le_Webroot='dns_ali'|" $CONF
 
 # 强制续签一次验证（会真的写 TXT → LE 验证 → 装证书 → reload nginx）
-$A/acme.sh --renew -d trise.top --ecc --force
+$A/acme.sh --renew -d example.com --ecc --force
 ```
 
-**关键差异**：NS 回到阿里云后，`trise.top` 就是自己可控的权威区
+**关键差异**：NS 回到阿里云后，`example.com` 就是自己可控的权威区
 ⇒ **不需要 `--challenge-alias`，不需要任何 CNAME，也不需要 `CF_Zone_ID`**。
 比 `dns_cf` 更干净。
 
@@ -173,7 +173,7 @@ $A/acme.sh --renew -d trise.top --ecc --force
 
 ### 3.3 在阿里云云解析建全记录（**必须在改 NS 之前完成**）
 
-`trise.top` 在阿里云云解析里已经有一个**僵尸托管区**（控制台能看到，但因为权威在 CF，
+`example.com` 在阿里云云解析里已经有一个**僵尸托管区**（控制台能看到，但因为权威在 CF，
 在那加记录不生效）。阶段 2 就是把它"激活"。
 
 逐条对照（以现网为准，迁移前请重新 `CF` 面板核对一遍）：
@@ -185,7 +185,7 @@ $A/acme.sh --renew -d trise.top --ecc --force
 | `s.ayla` | A | `<备用入口 IP>` | 可选，不需要就删 |
 | `_acme-challenge` | TXT | （签名时临时写） | **不用预建**，`dns_ali` 会自己加/删 |
 
-> CF 里那两条你看不见的 `_acme-challenge.trise.top` TXT 是 **CF 自己给边缘证书做 DCV** 用的隐藏记录。
+> CF 里那两条你看不见的 `_acme-challenge.example.com` TXT 是 **CF 自己给边缘证书做 DCV** 用的隐藏记录。
 > NS 迁走后它们自然消失，无需处理。
 
 ### 3.4 改 NS（在阿里云域名控制台，不是云解析）
@@ -222,30 +222,30 @@ $A/acme.sh --renew -d trise.top --ecc --force
 
 ```bash
 # ① 权威是否已换（注册局层，最可信）
-nslookup -type=ns trise.top 8.8.8.8
-nslookup -type=ns trise.top 223.5.5.5
+nslookup -type=ns example.com 8.8.8.8
+nslookup -type=ns example.com 223.5.5.5
 # 期望：ns1.alidns.com / ns2.alidns.com（不再是 cloudflare）
 
 # ② 关键记录解析
-for n in trise.top ayla.trise.top live.trise.top s.ayla.trise.top; do
+for n in example.com ayla.example.com live.example.com s.ayla.example.com; do
   echo "--- $n"; nslookup -type=a $n 223.5.5.5
 done
 
 # ③ 三个入口端到端
-curl -sSI --noproxy '*' https://ayla.trise.top/            | head -2   # 网页（免端口）
-curl -sSI --noproxy '*' https://live.trise.top:7882/live/x.m3u8 | head -2  # 拉流
-echo | openssl s_client -connect live.trise.top:7881 -servername live.trise.top 2>/dev/null \
+curl -sSI --noproxy '*' https://ayla.example.com/            | head -2   # 网页（免端口）
+curl -sSI --noproxy '*' https://live.example.com:7882/live/x.m3u8 | head -2  # 拉流
+echo | openssl s_client -connect live.example.com:7881 -servername live.example.com 2>/dev/null \
   | openssl x509 -noout -dates                                          # 语音 WS 的证书
 
 # ④ 证书续签链路（最容易漏）
-grep -E "^Le_Webroot=|^Le_NextRenewTimeStr=" ~/.acme.sh/trise.top_ecc/trise.top.conf
+grep -E "^Le_Webroot=|^Le_NextRenewTimeStr=" ~/.acme.sh/example.com_ecc/example.com.conf
 ~/.acme.sh/acme.sh --cron --home ~/.acme.sh 2>&1 | tail -8
-# 期望：不再出现 dns_cf 相关报错；trise.top 显示下一次续签时间
+# 期望：不再出现 dns_cf 相关报错；example.com 显示下一次续签时间
 ```
 
-**重点项**：`ayla.trise.top` 这条**免端口入口是整个方案里唯一"没有非标端口兜底"的路径**，
+**重点项**：`ayla.example.com` 这条**免端口入口是整个方案里唯一"没有非标端口兜底"的路径**，
 它一旦挂就没有备用入口（原来靠 CF Tunnel 兜底，迁走后兜底消失）。
-所以如果 `s.ayla.trise.top:26211` 还在，**保留它作为备用入口**是值得的。
+所以如果 `s.ayla.example.com:26211` 还在，**保留它作为备用入口**是值得的。
 
 ---
 
@@ -255,7 +255,7 @@ NS 迁移的回滚代价很低，因为**阿里云的记录和 CF 的记录可�
 
 1. 回到阿里云域名控制台，把 NS 改回 `elaine.ns.cloudflare.com` / `benedict.ns.cloudflare.com`
 2. 等 6 小时（CF 那侧的记录**先别删**，保留至少 7 天）
-3. 确认 `nslookup -type=ns trise.top 8.8.8.8` 回到 CF
+3. 确认 `nslookup -type=ns example.com 8.8.8.8` 回到 CF
 
 > **因此第 8 步的"清理 CF"至少要在全绿 7 天后再做。**
 
@@ -265,13 +265,13 @@ NS 迁移的回滚代价很低，因为**阿里云的记录和 CF 的记录可�
 
 | 对象 | 操作 | 位置 |
 | --- | --- | --- |
-| CF DNS 记录 | 全部删除 | CF 控制台 → trise.top → DNS |
+| CF DNS 记录 | 全部删除 | CF 控制台 → example.com → DNS |
 | CF Tunnel | 删除 tunnel + cloudflared 服务 | CF Zero Trust → Networks → Tunnels；服务器上停用 `cloudflared` |
 | CF API Token | **吊销**（`acme-dns-renew` / `Edit zone DNS`） | CF → My Profile → API Tokens |
 | 服务器 cloudflared | `systemctl disable --now cloudflared`（若装了） | Jetson |
 | nginx 8080 块 | 删掉（原来只服务 CF Tunnel 回源） | `~/Elysia/ayla-deploy/nginx/nginx.conf` |
 | nginx 443 块 | 视情况合并 `location /ws/`、`location /live/` | 同上 |
-| acme.sh 残留 | `acme.sh --remove -d ayla.trise.top --ecc`（已摘；目录可删） | `~/.acme.sh/` |
+| acme.sh 残留 | `acme.sh --remove -d ayla.example.com --ecc`（已摘；目录可删） | `~/.acme.sh/` |
 | 本方案文档 | 把"阶段 2 已完成"写回 [README.md](./README.md) §3/§7 | 本仓库 |
 
 > 别忘了：**改完线上配置必须回灌 [examples/](./examples/)**，否则 `deploy/` 就失去留痕意义。

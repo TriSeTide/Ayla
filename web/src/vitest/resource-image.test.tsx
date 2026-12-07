@@ -62,7 +62,7 @@ describe("ResourceImage", () => {
     });
     const { container } = render(
       <ResourceImage
-        src="https://s.ayla.trise.top:26211/api/v1/media/abs-1/content"
+        src="https://s.ayla.example.com:26211/api/v1/media/abs-1/content"
         alt=""
         fallback="头像"
       />,

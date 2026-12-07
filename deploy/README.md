@@ -14,7 +14,7 @@
    ┌──────────────────────┼───────────────────────────┐
    │                      │                           │
 [Sakura frps]        [Cloudflare]               [朋友 frps]
- frp-one.com          trise.top(NS 在 CF)        frp.volx.top
+ frp-provider.example.net          example.com(NS 在 CF)        frp.example.net
    :26211                  │                          │
    │  TCP 隧道              │ CF Tunnel                │ TCP 隧道 ×4
    │  （按端口路由，          │ （橙云，回源 8080）         │
@@ -67,17 +67,17 @@
 
 | 入口 | 域名 / 地址 | DNS | 证书 | 用途 |
 | --- | --- | --- | --- | --- |
-| 网页（主直连） | `frp-one.com:26211` | 樱花节点 | trise 证书（SAN `ayla.trise.top`） | 低延迟直连，任意 SNI 可达 |
-| 网页（别名） | `s.ayla.trise.top:26211` | **Cloudflare**（A → 樱花节点 IP，灰云） | trise 证书（SAN 已含 `s.ayla.trise.top`） | 同上，域名更友好 |
-| 网页（CF Tunnel） | `ayla.trise.top`（443） | Cloudflare 橙云 → Tunnel → 8080 | CF 边缘 | 免端口/兜底，跨境绕行较慢 |
-| 拉流 | `live.trise.top:7882`（HLS/FLV） | 灰云 A | trise 证书（SAN `live.trise.top`） | 观众侧播放 |
-| 语音 WS | `live.trise.top:7881` | 灰云 A | 同上 | `wss://…:7881/ws/voice/audio/?channel=<id>` |
-| 推流 | `live.trise.top:1935` | 灰云 A | 无（RTMP 明文） | OBS `rtmp://live.trise.top:1935/live/{key}` |
+| 网页（主直连） | `frp-provider.example.net:26211` | 樱花节点 | 站点证书（SAN `ayla.example.com`） | 低延迟直连，任意 SNI 可达 |
+| 网页（别名） | `s.ayla.example.com:26211` | **Cloudflare**（A → 樱花节点 IP，灰云） | 站点证书（SAN 已含 `s.ayla.example.com`） | 同上，域名更友好 |
+| 网页（CF Tunnel） | `ayla.example.com`（443） | Cloudflare 橙云 → Tunnel → 8080 | CF 边缘 | 免端口/兜底，跨境绕行较慢 |
+| 拉流 | `live.example.com:7882`（HLS/FLV） | 灰云 A | 站点证书（SAN `live.example.com`） | 观众侧播放 |
+| 语音 WS | `live.example.com:7881` | 灰云 A | 同上 | `wss://…:7881/ws/voice/audio/?channel=<id>` |
+| 推流 | `live.example.com:1935` | 灰云 A | 无（RTMP 明文） | OBS `rtmp://live.example.com:1935/live/{key}` |
 
 **DNS 关键约束（踩过坑）**
 
-- `trise.top` 的 NS 已托管 **Cloudflare**（`elaine/benedict.ns.cloudflare.com`）。
-  **在阿里云控制台加 trise.top 的解析不生效**——权威服务器是 CF，必须去 CF 加。
+- `example.com` 的 NS 已托管 **Cloudflare**（`elaine/benedict.ns.cloudflare.com`）。
+  **在阿里云控制台加 example.com 的解析不生效**——权威服务器是 CF，必须去 CF 加。
 - CF 橙云只支持固定端口（443/2053/2083/2087/2096/8443）；非标端口（26211/7881/7882/1935）
   必须**灰云（DNS only）**。
 - CF Tunnel 必须橙云。
@@ -86,7 +86,7 @@
 
 ## 4. 隧道矩阵
 
-### 4.1 朋友 frps（`frp.volx.top:2101`，配置 `~/frp/frpc.toml`）
+### 4.1 朋友 frps（`frp.example.net:2101`，配置 `~/frp/frpc.toml`）
 
 | name | remote | local | 用途 |
 | --- | --- | --- | --- |
@@ -98,14 +98,14 @@
 > 历史：`3443` 被阿里云安全组 drop（SYN 超时），拉流改 `7882`；LiveKit 的
 > `7882/tcp`、`7881/udp` 隧道已删除，端口让位。
 
-### 4.2 樱花 frps（`frp-one.com`，`frpc -f <token>`，配置 `~/sakurafrp/`）
+### 4.2 樱花 frps（`frp-provider.example.net`，`frpc -f <token>`，配置 `~/sakurafrp/`）
 
 | remote | local | 用途 |
 | --- | --- | --- |
 | 26211（TCP） | 443 | 网页直连入口 |
 
 > 实测：樱花节点对该隧道**按端口路由，不校验 SNI**——`curl --resolve any.domain:26211:<樱花IP>`
-> 均返回 200。因此 `s.ayla.trise.top` 只需 DNS 指到樱花 IP + 证书 SAN 覆盖即可。
+> 均返回 200。因此 `s.ayla.example.com` 只需 DNS 指到樱花 IP + 证书 SAN 覆盖即可。
 
 ---
 
@@ -141,8 +141,8 @@ DB_HOST=127.0.0.1            # host 网络：直连 compose 映射端口
 ELYSIA_BASE_URL=http://127.0.0.1:18000
 S3_ENDPOINT_URL=http://127.0.0.1:9000
 SRS_API_URL=http://127.0.0.1:1985
-SRS_RTMP_URL=rtmp://live.trise.top:1935/live
-SRS_PLAY_URL=https://live.trise.top:7882/live
+SRS_RTMP_URL=rtmp://live.example.com:1935/live
+SRS_PLAY_URL=https://live.example.com:7882/live
 # LiveKit 变量已废弃（退役），不要再设置
 ```
 
@@ -153,33 +153,33 @@ SRS_PLAY_URL=https://live.trise.top:7882/live
 
 ## 7. 证书与自动续签
 
-- 文件：`~/Elysia/ayla-deploy/nginx/certs/trise-{cert,key}.pem`
-  （`trise-cert.pem` = fullchain，`trise-key.pem` = EC P-256 私钥）。
-- **SAN 覆盖**：`trise.top`、`*.trise.top`、`s.ayla.trise.top`。
-  ⚠️ `*.trise.top` **覆盖不了** `s.ayla.trise.top`（两级子域），必须单列。
+- 文件：`~/Elysia/ayla-deploy/nginx/certs/site-{cert,key}.pem`
+  （`site-cert.pem` = fullchain，`site-key.pem` = EC P-256 私钥）。
+- **SAN 覆盖**：`example.com`、`*.example.com`、`s.ayla.example.com`。
+  ⚠️ `*.example.com` **覆盖不了** `s.ayla.example.com`（两级子域），必须单列。
 - 到期：**2026-12-11**（`notAfter Dec 11 15:09:11 2026 GMT`）。
   这张证书同时撑 **语音 7881 / 拉流 7882 / 樱花入口 26211**——覆盖名少的每一个都会
   变成浏览器拦截，所以改 SAN 前务必三处都核对。
 - 签发：acme.sh v3.1.5（`~/.acme.sh`）+ Let's Encrypt **DNS-01**，
-  证书目录 `~/.acme.sh/trise.top_ecc/`，`Le_Webroot='dns_cf'`。
+  证书目录 `~/.acme.sh/example.com_ecc/`，`Le_Webroot='dns_cf'`。
 - 凭据（`~/.acme.sh/account.conf`，权限 600）：
-  `SAVED_CF_Token`（CF API Token，**仅 Zone:DNS:Edit、作用域 trise.top**）、
+  `SAVED_CF_Token`（CF API Token，**仅 Zone:DNS:Edit、作用域 example.com**）、
   `SAVED_CF_Zone_ID`。
 - **自动续签已启用**：crontab `17 3 * * * … acme.sh --cron …`，日志 `~/.acme.sh/cron.log`。
-  下次续签时间见 `trise.top_ecc/trise.top.conf` 的 `Le_NextRenewTimeStr`（约 2026-11-10）。
+  下次续签时间见 `example.com_ecc/example.com.conf` 的 `Le_NextRenewTimeStr`（约 2026-11-10）。
 - 装载：`--install-cert` 的 `--reloadcmd "docker exec ayla-nginx nginx -s reload"`
-  （已存入 `trise.top_ecc/trise.top.conf` 的 `Le_ReloadCmd`）。acme.sh 用 `cat > file`
+  （已存入 `example.com_ecc/example.com.conf` 的 `Le_ReloadCmd`）。acme.sh 用 `cat > file`
   重定向写目标文件 → **保 inode**，与文件级 bind-mount 兼容。
 - 手动/强制验证：
   ```bash
-  ~/.acme.sh/acme.sh --renew -d trise.top --ecc --force
+  ~/.acme.sh/acme.sh --renew -d example.com --ecc --force
   ```
 - 脚本模板：[`examples/acme-cert-renew.sh.example`](./examples/acme-cert-renew.sh.example)
 - **将来脱离 CF 的完整预案**：[脱离Cloudflare迁移方案.md](./脱离Cloudflare迁移方案.md)
 
 > 为什么不能用阿里云 API 续签（除非买新域名或迁 NS）：
-> `trise.top` 的权威 NS 在 CF，写在阿里云的记录不生效；而 **CF 免费版不服务子域 NS 委派**
-> （实测 `delegtest.trise.top/NS` → `ENODATA`），所以也无法"只把 `_acme-challenge` 交给阿里云"。
+> `example.com` 的权威 NS 在 CF，写在阿里云的记录不生效；而 **CF 免费版不服务子域 NS 委派**
+> （实测 `delegtest.example.com/NS` → `ENODATA`），所以也无法"只把 `_acme-challenge` 交给阿里云"。
 > 详见迁移方案 §0.3。
 
 ---
@@ -195,7 +195,7 @@ SRS_PLAY_URL=https://live.trise.top:7882/live
    本机跑 `curl` 时务必加 `--noproxy '*'`；否则走本地代理，遇到 NXDOMAIN 会返
    `502 Bad Gateway`，极易误判成“服务挂了”。
 3. **DNS 加错权威服务器**
-   `trise.top` 的权威在 Cloudflare，别在阿里云加解析。
+   `example.com` 的权威在 Cloudflare，别在阿里云加解析。
 4. **`.env` 改动不 `up` 不生效**：`restart` 不重读 `env_file`。
 5. **两个 frpc 都要活**：只靠 `keepalive.sh`（cron 每分钟）；确认 `crontab -l` 里有它。
 6. **SRS 8080 未映射**：compose 只映射 `8089/1985/1935`，SRS 内部 `http_server 8080`
@@ -209,8 +209,8 @@ SRS_PLAY_URL=https://live.trise.top:7882/live
    判断"记录生效没有"要去查**权威 NS**，不要靠本机递归解析器。
 9. **`nginx -s reload` 之后立刻取证书可能读到旧的**
    graceful reload 期间旧 worker 仍在服务在途连接。等 1~2 秒重试，
-   或直接比对指纹：`md5sum certs/trise-cert.pem` vs
-   `docker exec ayla-nginx md5sum /etc/nginx/certs/trise-cert.pem`。
+   或直接比对指纹：`md5sum certs/site-cert.pem` vs
+   `docker exec ayla-nginx md5sum /etc/nginx/certs/site-cert.pem`。
 10. **acme.sh 是「精简安装」**
     服务器上这份 acme.sh 原本**连 `dnsapi/` 目录都没有**（签发是手工贴 TXT 做的）。
     `dns_cf.sh` / `dns_ali.sh` 都是后来手工 curl 进去的；换机或重装时记得补：

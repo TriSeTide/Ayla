@@ -8,7 +8,7 @@
       "program": "lib/main.dart",
       "deviceId": "windows",
       "toolArgs": [
-        "--dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211"
+        "--dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211"
       ]
     },
     {

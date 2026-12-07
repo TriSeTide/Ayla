@@ -48,8 +48,8 @@ ayla --help
 
 默认是 `http://127.0.0.1:8100`。本项目现网：
 
-- 主直连：`https://s.ayla.trise.top:26211/api/v1`（国内快）
-- CF 兜底：`https://ayla.trise.top/api/v1`（较慢）
+- 主直连：`https://s.ayla.example.com:26211/api/v1`（国内快）
+- CF 兜底：`https://ayla.example.com/api/v1`（较慢）
 
 连接服务器：
 

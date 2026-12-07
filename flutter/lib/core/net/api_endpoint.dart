@@ -3,13 +3,13 @@
 /// ## 为什么需要
 /// 旧实现把 `http://127.0.0.1:8100`（Android 模拟器 `10.0.2.2`）散落在
 /// `DioClient` / `WsManager` / `LiveWs` / 语音中继 / 媒体签名五处。本地开发没问题，
-/// 但 **release 版必须连远端 Ayla 后端**（`https://s.ayla.trise.top:26211`），否则
+/// 但 **release 版必须连远端 Ayla 后端**（`https://s.ayla.example.com:26211`），否则
 /// 真机/他人的 Windows 机器根本登录不上。用户本次需求明确要求「各端 release 构建产物
 /// 使用远端的 ayla 后端」，因此这里把「服务根地址」收敛为一个可配置常量：
 ///
 /// ```bash
 /// flutter build windows --release \
-///   --dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211
+///   --dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211
 /// ```
 ///
 /// ## 默认值的边界（刻意保留本地开发语义）
@@ -27,7 +27,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// 编译期注入的服务根地址（**不带** `/api/v1`，可带端口；末尾斜杠自动去掉）。
 ///
-/// 例：`--dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211`
+/// 例：`--dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211`
 const String kAylaApiBaseOverride = String.fromEnvironment(
   'AYLA_API_BASE',
   defaultValue: '',
@@ -50,7 +50,7 @@ bool get aylaUsesConfiguredApiBase => kAylaApiBaseOverride.trim().isNotEmpty;
 
 /// 与 [aylaApiBase] 同源的 WebSocket 根（http→ws / https→wss）。
 ///
-/// 返回形如 `ws://127.0.0.1:8100` / `wss://s.ayla.trise.top:26211`，无尾斜杠。
+/// 返回形如 `ws://127.0.0.1:8100` / `wss://s.ayla.example.com:26211`，无尾斜杠。
 String aylaWsBase() {
   final Uri base = Uri.parse(aylaApiBase());
   final String scheme = switch (base.scheme.toLowerCase()) {

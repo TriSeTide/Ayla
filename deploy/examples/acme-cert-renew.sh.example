@@ -3,20 +3,20 @@
 # TLS 证书签发 / 自动续签（acme.sh + Cloudflare DNS-01）—— 现网实际配置
 # ----------------------------------------------------------------------------
 # 现状（2026-09-13 已实测通过）：
-#   证书 SAN = trise.top, *.trise.top, s.ayla.trise.top
+#   证书 SAN = example.com, *.example.com, s.ayla.example.com
 #   到期      = 2026-12-11
 #   续签方式  = acme.sh v3.1.5 + Let's Encrypt DNS-01，Le_Webroot='dns_cf'
 #   自动续签  = crontab `17 3 * * *  acme.sh --cron`
-#   下次续签  = 见 trise.top_ecc/trise.top.conf 的 Le_NextRenewTimeStr
+#   下次续签  = 见 example.com_ecc/example.com.conf 的 Le_NextRenewTimeStr
 #
 # 为什么是 dns_cf：
-#   trise.top 的权威 NS 已托管 Cloudflare（elaine/benedict.ns.cloudflare.com）。
+#   example.com 的权威 NS 已托管 Cloudflare（elaine/benedict.ns.cloudflare.com）。
 #   写在阿里云控制台的记录**不生效**；而 **CF 免费版不服务子域 NS 委派**
-#   （实测 delegtest.trise.top/NS → ENODATA），所以没法"只把 _acme-challenge
+#   （实测 delegtest.example.com/NS → ENODATA），所以没法"只把 _acme-challenge
 #   交给阿里云"。DNS-01 只能走 CF。
 #   想彻底脱离 CF → 见 ../脱离Cloudflare迁移方案.md
 #
-# ⚠️ `*.trise.top` 覆盖不了 `s.ayla.trise.top`（两级子域），必须单列进 SAN。
+# ⚠️ `*.example.com` 覆盖不了 `s.ayla.example.com`（两级子域），必须单列进 SAN。
 #    这张证书同时撑：语音 7881 / 拉流 7882 / 樱花入口 26211。
 # ============================================================================
 set -euo pipefail
@@ -24,17 +24,17 @@ set -euo pipefail
 ACME="$HOME/.acme.sh/acme.sh"
 CERT_DIR=/home/ayerelysia/Elysia/ayla-deploy/nginx/certs
 RELOAD_CMD="docker exec ayla-nginx nginx -s reload"
-CONF="$HOME/.acme.sh/trise.top_ecc/trise.top.conf"
+CONF="$HOME/.acme.sh/example.com_ecc/example.com.conf"
 
 # ---------------------------------------------------------------------------
 # 0. 一次性准备
 # ---------------------------------------------------------------------------
 # a) 建 CF API Token：CF 控制台 → My Profile → API Tokens → Create Token
-#    模板 "Edit zone DNS" → Zone Resources 选 **Specific zone: trise.top**
+#    模板 "Edit zone DNS" → Zone Resources 选 **Specific zone: example.com**
 #    → 得到形如 `cfut_...` 的令牌（只显示一次）
 # b) 存进 acme.sh（acme.sh 会自动以 SAVED_ 前缀持久化到 account.conf）
 #      export CF_Token='<token>'
-#      export CF_Zone_ID='<zone id>'      # trise.top 的 zone id，避免 token 无权列 zone
+#      export CF_Zone_ID='<zone id>'      # example.com 的 zone id，避免 token 无权列 zone
 # c) 确认 dnsapi 就位（acme.sh 是精简装的，默认没有 dnsapi 目录）
 #      mkdir -p ~/.acme.sh/dnsapi && cd ~/.acme.sh/dnsapi
 #      curl -fsSL -O https://raw.githubusercontent.com/acmesh-official/acme.sh/master/dnsapi/dns_cf.sh
@@ -42,7 +42,7 @@ CONF="$HOME/.acme.sh/trise.top_ecc/trise.top.conf"
 #
 # 验证凭据（不消耗 LE 额度）：
 #   curl -s -H "Authorization: Bearer $CF_Token" \
-#     "https://api.cloudflare.com/client/v4/zones/$CF_Zone_ID/dns_records?name=_acme-challenge.trise.top"
+#     "https://api.cloudflare.com/client/v4/zones/$CF_Zone_ID/dns_records?name=_acme-challenge.example.com"
 #   # → {"success":true, ...}
 
 # ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ CONF="$HOME/.acme.sh/trise.top_ecc/trise.top.conf"
 # ---------------------------------------------------------------------------
 # 注意：签发时用的是**集群主名 + 通配 + s.ayla**，与现网一致
 "$ACME" --issue --dns dns_cf \
-  -d trise.top -d '*.trise.top' -d s.ayla.trise.top \
+  -d example.com -d '*.example.com' -d s.ayla.example.com \
   --keylength ec-256
 
 # ---------------------------------------------------------------------------
@@ -58,9 +58,9 @@ CONF="$HOME/.acme.sh/trise.top_ecc/trise.top.conf"
 # ---------------------------------------------------------------------------
 # acme.sh 用 `cat > file` 重定向写目标 → **保 inode**，与文件级 bind-mount 兼容。
 # 千万别手工 `mv` 替换证书文件，否则容器仍读旧 inode。
-"$ACME" --install-cert -d trise.top --ecc \
-  --key-file       "$CERT_DIR/trise-key.pem" \
-  --fullchain-file "$CERT_DIR/trise-cert.pem" \
+"$ACME" --install-cert -d example.com --ecc \
+  --key-file       "$CERT_DIR/site-key.pem" \
+  --fullchain-file "$CERT_DIR/site-cert.pem" \
   --reloadcmd      "$RELOAD_CMD"
 
 # 装完确认 Le_ReloadCmd 已落盘（--cron 续签时靠它自动 reload）
@@ -83,24 +83,24 @@ crontab -l
 # 4. 验证（三类，缺一不可）
 # ---------------------------------------------------------------------------
 echo "== 4.1 到期时间 / SAN =="
-openssl x509 -in "$CERT_DIR/trise-cert.pem" -noout -dates -ext subjectAltName
+openssl x509 -in "$CERT_DIR/site-cert.pem" -noout -dates -ext subjectAltName
 
 echo "== 4.2 容器内是否也是新证书（bind-mount 同步） =="
-md5sum "$CERT_DIR/trise-cert.pem"
-docker exec ayla-nginx md5sum /etc/nginx/certs/trise-cert.pem
+md5sum "$CERT_DIR/site-cert.pem"
+docker exec ayla-nginx md5sum /etc/nginx/certs/site-cert.pem
 
 echo "== 4.3 nginx 实际吐出的证书（reload 是优雅切换，errno 间隔 1~2s 再读） =="
 sleep 2
-echo | openssl s_client -connect 127.0.0.1:443 -servername live.trise.top 2>/dev/null \
+echo | openssl s_client -connect 127.0.0.1:443 -servername live.example.com 2>/dev/null \
   | openssl x509 -noout -dates -ext subjectAltName
 
-echo "== 4.4 cron 干跑（应显示 trise.top 的下次续签时间，而非报错） =="
+echo "== 4.4 cron 干跑（应显示 example.com 的下次续签时间，而非报错） =="
 "$ACME" --cron --home "$HOME/.acme.sh" 2>&1 | tail -8
 
 # ---------------------------------------------------------------------------
 # 5. 强制续签（改动 SAN / 换 DNS API 之后必做，会真的写 TXT → LE 验证 → 装证书 → reload）
 # ---------------------------------------------------------------------------
-#   "$ACME" --renew -d trise.top --ecc --force
+#   "$ACME" --renew -d example.com --ecc --force
 #
 # 若改动的是 DNS API（例如 dns_cf → dns_ali），改法：
 #   sed -i "s|^Le_Webroot=.*|Le_Webroot='dns_ali'|" "$CONF"
@@ -108,12 +108,12 @@ echo "== 4.4 cron 干跑（应显示 trise.top 的下次续签时间，而非报
 #
 # 【彩排技巧·强烈推荐】换 DNS API 后先用**一次性域名 + LE staging** 跑通整条链，
 # 不消耗生产额度、不会动到线上证书：
-#   "$ACME" --issue --dns dns_cf -d rehearsal.trise.top \
+#   "$ACME" --issue --dns dns_cf -d rehearsal.example.com \
 #     --keylength ec-256 --server letsencrypt_test
-#   "$ACME" --remove -d rehearsal.trise.top --ecc && rm -rf ~/.acme.sh/rehearsal.trise.top_ecc
-# 验收点：签发成功 + CF 侧 `?name=_acme-challenge.rehearsal.trise.top` 残留为 0 条。
+#   "$ACME" --remove -d rehearsal.example.com --ecc && rm -rf ~/.acme.sh/rehearsal.example.com_ecc
+# 验收点：签发成功 + CF 侧 `?name=_acme-challenge.rehearsal.example.com` 残留为 0 条。
 #
 # 【注意·容易误判】刚签完就 --renew --force 时，日志可能出现
-#   "trise.top is already verified, skipping dns-01."
+#   "example.com is already verified, skipping dns-01."
 # 这是 LE 缓存了授权，并**没有真正走 DNS API**。想真正验证 DNS API，用上面的
 # staging 彩排（全新域名 + 全新账户，绕不过验证）。

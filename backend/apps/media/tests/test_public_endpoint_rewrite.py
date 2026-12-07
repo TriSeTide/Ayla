@@ -25,15 +25,15 @@ INTERNAL = (
 
 def test_rewrites_host_to_public_endpoint():
     """★ 内网 host 必须被替换成公网可达前缀。"""
-    with override_settings(S3_PUBLIC_ENDPOINT="https://s.ayla.trise.top:26211/minio"):
+    with override_settings(S3_PUBLIC_ENDPOINT="https://s.ayla.example.com:26211/minio"):
         out = _rewrite_to_public_endpoint(INTERNAL)
-    assert out.startswith("https://s.ayla.trise.top:26211/minio/elysia-media/")
+    assert out.startswith("https://s.ayla.example.com:26211/minio/elysia-media/")
     assert "127.0.0.1" not in out, "★ 内网地址绝不能出现在给浏览器的 URL 里"
 
 
 def test_signature_query_is_preserved():
     """★ 签名 query 必须原样保留（改了会 403）。"""
-    with override_settings(S3_PUBLIC_ENDPOINT="https://s.ayla.trise.top:26211/minio"):
+    with override_settings(S3_PUBLIC_ENDPOINT="https://s.ayla.example.com:26211/minio"):
         out = _rewrite_to_public_endpoint(INTERNAL)
     assert "X-Amz-Signature=deadbeef" in out
     assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in out

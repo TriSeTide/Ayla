@@ -279,7 +279,7 @@ describe("useVoiceChannel", () => {
         jsonResponse({
           ...JOIN_OK,
           media: {
-            livekit: { url: "wss://frp-one.com:26211/livekit", token: "media-token", ttl: 600 },
+            livekit: { url: "wss://frp-provider.example.net:26211/livekit", token: "media-token", ttl: 600 },
           },
         }),
       "GET /voice/channels/ch1/members/?pagination=cursor&limit=100": () =>
@@ -294,7 +294,7 @@ describe("useVoiceChannel", () => {
       await result.current.join("ch1");
     });
     // 媒体 token（不是 access token）与合作方地址原样传递
-    expect(room.connect).toHaveBeenCalledWith("wss://frp-one.com:26211/livekit", "media-token");
+    expect(room.connect).toHaveBeenCalledWith("wss://frp-provider.example.net:26211/livekit", "media-token");
     expect(useVoiceStore.getState().currentChannelId).toBe("ch1");
     await act(async () => {
       await result.current.leave();

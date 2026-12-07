@@ -9,7 +9,7 @@
 /// flutter run -d windows -t tool/voice_probe.dart \
 ///   --dart-define=VOICE_USER=test --dart-define=VOICE_PASS=12345678 \
 ///   --dart-define=VOICE_CHANNEL=1 \
-///   --dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211
+///   --dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211
 /// ```
 /// 该文件在 tool/ 下，不属于 app 产物，仅调试用。
 library;

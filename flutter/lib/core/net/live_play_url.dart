@@ -2,18 +2,18 @@
 ///
 /// ## 当前结论（2026-11-01 实测，**推翻 2026-10-18 的判断**）
 ///
-/// 旧结论（见文末「历史」）把拉流失败归因于「mbedTLS 与 live.trise.top:7882 的
-/// 兼容性问题」，并据此把地址改写成 API 同源（樱花 s.ayla.trise.top:26211）。
+/// 旧结论（见文末「历史」）把拉流失败归因于「mbedTLS 与 live.example.com:7882 的
+/// 兼容性问题」，并据此把地址改写成 API 同源（樱花 s.ayla.example.com:26211）。
 /// **这是误判。** 2026-11-01 逐层实测确认真实根因是**阿里云 ICP 备案过滤器**：
-/// TLS ClientHello 的 SNI 只要含 trise.top 就被中间设备直接 RST。
+/// TLS ClientHello 的 SNI 只要含 example.com 就被中间设备直接 RST。
 ///
 /// 证据（同一条流、同一台机器、同一时段，只改 SNI）：
 ///
 /// | 目标 | 客户端 | 结果 |
 /// | --- | --- | --- |
-/// | live.trise.top:7882 | curl(schannel) | failed to receive handshake |
-/// | live.trise.top:7882 | Dart/boringssl | Connection terminated during handshake |
-/// | live.trise.top:7882 | mpv/ffmpeg | mbedtls_ssl_handshake returned -0x4e |
+/// | live.example.com:7882 | curl(schannel) | failed to receive handshake |
+/// | live.example.com:7882 | Dart/boringssl | Connection terminated during handshake |
+/// | live.example.com:7882 | mpv/ffmpeg | mbedtls_ssl_handshake returned -0x4e |
 /// | 47.108.85.223:7882（裸 IP，无 SNI） | openssl / Dart / mpv | **TLS 握手成功** |
 ///
 /// 所以问题不在 mbedTLS，也不在证书（证书链完整有效，Let's Encrypt 签发）；
@@ -22,7 +22,7 @@
 /// ## 证书（同一时间实测）
 ///
 /// 47.108.85.223:7882 出示的是 Let's Encrypt 证书：
-/// CN=trise.top，SAN 为 *.trise.top / s.ayla.trise.top / trise.top。
+/// CN=example.com，SAN 为 *.example.com / s.ayla.example.com / example.com。
 /// 用 IP 连接必然 hostname mismatch —— **但 mpv 侧不构成障碍**：随 App 打包的
 /// ffmpeg（20230924 mbedTLS 构建）默认 **不做证书校验**。实测
 /// https://expired.badssl.com / self-signed.badssl.com / wrong.host.badssl.com
@@ -32,7 +32,7 @@
 /// mbedtls_x509_crt_parse_file ... returned 2）⇒ **本构建无法启用真校验**。
 ///
 /// 结论：Windows 侧裸 IP 直连**开箱可用**，不需要（也无法）配 CA。播放器侧只做一件事：
-/// 在 lavf 层声明 verifyhost=live.trise.top，让「万一将来换成默认开启校验的 ffmpeg」
+/// 在 lavf 层声明 verifyhost=live.example.com，让「万一将来换成默认开启校验的 ffmpeg」
 /// 时比对的是证书真正覆盖的主机名，而不是必然不匹配的 IP。
 /// 见 lib/player/platforms/media_kit_impl.dart。
 ///
@@ -48,7 +48,7 @@
 /// ## 历史（2026-10-18 当时的记录，结论已被上面推翻，保留以备追溯）
 ///
 /// 后端把 hls_url / flv_url 拼成 SRS_PLAY_URL 的**绝对地址**，
-/// 生产是独立拉流入口 https://live.trise.top:7882（frp 隧道 → 本机 nginx 8443）。
+/// 生产是独立拉流入口 https://live.example.com:7882（frp 隧道 → 本机 nginx 8443）。
 /// 当时 mpv 日志：
 ///
 ///     ffmpeg: tcp: Successfully connected to 47.108.85.223 port 7882
@@ -76,7 +76,7 @@ import 'api_endpoint.dart';
 /// volx 拉流入口（裸 IP 直连）；可用
 /// `--dart-define=AYLA_LIVE_PULL_HOST=...` 覆盖。
 ///
-/// 为什么要 IP 而不是域名：见文件头（SNI 含 trise.top 会被 ICP 过滤器 RST）。
+/// 为什么要 IP 而不是域名：见文件头（SNI 含 example.com 会被 ICP 过滤器 RST）。
 const String kAylaVolxPullHost = String.fromEnvironment(
   'AYLA_LIVE_PULL_HOST',
   defaultValue: '47.108.85.223',
@@ -101,11 +101,11 @@ int _parsePort(String raw) {
   return parsed;
 }
 
-/// 证书真正覆盖的主机名（SAN *.trise.top 命中 live.trise.top）。
+/// 证书真正覆盖的主机名（SAN *.example.com 命中 live.example.com）。
 ///
 /// 只用于播放器 lavf 层的 verifyhost：裸 IP 与证书的 IP SAN 天然不匹配，
 /// 声明它等于「仍然按域名校验证书，只是不按 IP 比」。
-const String kAylaVolxPullSniHost = 'live.trise.top';
+const String kAylaVolxPullSniHost = 'live.example.com';
 
 /// 直播流路径（SRS：`/live/<stream_key>.m3u8|.flv|.ts`）。
 final RegExp _liveStreamPath = RegExp(r'^/live/[^/]+\.(?:m3u8|flv|ts)$');
@@ -118,17 +118,17 @@ final RegExp _liveStreamPath = RegExp(r'^/live/[^/]+\.(?:m3u8|flv|ts)$');
 bool aylaUsesVolxPullDirect() {
   // ⚠️⚠️ **已停用（2026-11-03 用户裁定：拉流全部统一走樱花）**
   //
-  // 用户原话：「全部统一成 s.ayla.trise.top:26211。因为他很快。不需要改写。」
+  // 用户原话：「全部统一成 s.ayla.example.com:26211。因为他很快。不需要改写。」
   //
   // 为什么停用裸 IP 直连（实测结论）：
-  // · 裸 IP 出示的证书 SAN 只有域名（*.trise.top / s.ayla.trise.top / trise.top），
+  // · 裸 IP 出示的证书 SAN 只有域名（*.example.com / s.ayla.example.com / example.com），
   //   **没有 IP** ⇒ 浏览器（Web hls.js）与 ExoPlayer/AVPlayer 强制校验必然失败；
   // · 只有 mpv/ffmpeg 默认不校验证书，所以此前**只有 Windows 能靠裸 IP 播**，
   //   Web 端直接加载不出来（用户实报「web 端完全加载不出来」的根因）；
   // · 樱花链路实测反而更快：TLS 38ms vs 裸 IP 118ms。
   //
   // 现在拉流入口由**后端统一下发**（`LIVE_PULL_BASE_URL`），客户端不再改写，
-  // 三端拿到的都是 s.ayla.trise.top:26211 ⇒ 证书有效、行为一致。
+  // 三端拿到的都是 s.ayla.example.com:26211 ⇒ 证书有效、行为一致。
   // 保留了常量与判定函数（`aylaIsVolxPullHost` 仍被引用），但恒返回 false。
   return false;
 }

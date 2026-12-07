@@ -176,7 +176,7 @@ function makeEvents() {
   return { events, states, joined, left, trackMuted, activeSpeakers, localLevels, remoteLevelSnapshots };
 }
 
-const ROOM_URL = "wss://frp-one.com:26211/livekit";
+const ROOM_URL = "wss://frp-provider.example.net:26211/livekit";
 
 async function connectedRoom() {
   const harness = makeEvents();

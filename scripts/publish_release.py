@@ -14,7 +14,7 @@ AYLA_RELEASE_HOST   默认 ayerelysia（~/.ssh/config 别名）
 AYLA_RELEASE_ROOT   默认 ~/Elysia/ayla-deploy/releases
 AYLA_REMOTE_REPO    默认 ~/Elysia/Elysium/Ayla
 AYLA_DEPLOY_DIR     默认 ~/Elysia/ayla-deploy
-AYLA_API_BASE       默认 https://s.ayla.trise.top:26211
+AYLA_API_BASE       默认 https://s.ayla.example.com:26211
 AYLA_UPDATE_CHANNEL 默认 stable
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ DEFAULT_HOST = os.environ.get("AYLA_RELEASE_HOST", "ayerelysia")
 DEFAULT_ROOT = os.environ.get("AYLA_RELEASE_ROOT", "~/Elysia/ayla-deploy/releases")
 DEFAULT_REMOTE_REPO = os.environ.get("AYLA_REMOTE_REPO", "~/Elysia/Elysium/Ayla")
 DEFAULT_DEPLOY_DIR = os.environ.get("AYLA_DEPLOY_DIR", "~/Elysia/ayla-deploy")
-DEFAULT_API_BASE = os.environ.get("AYLA_API_BASE", "https://s.ayla.trise.top:26211")
+DEFAULT_API_BASE = os.environ.get("AYLA_API_BASE", "https://s.ayla.example.com:26211")
 DEFAULT_CHANNEL = os.environ.get("AYLA_UPDATE_CHANNEL", "stable")
 
 

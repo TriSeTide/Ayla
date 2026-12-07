@@ -27,7 +27,7 @@ AYLA_ROOT = BACKEND_ROOT.parent
 CONFIGURED = dict(
     LIVEKIT_API_KEY="ayla-livekit",
     LIVEKIT_API_SECRET="test-secret-for-contract-tests-only",
-    LIVEKIT_WS_URL="wss://frp-one.com:26211/livekit",
+    LIVEKIT_WS_URL="wss://frp-provider.example.net:26211/livekit",
     LIVEKIT_TOKEN_TTL_SECONDS=600,
 )
 

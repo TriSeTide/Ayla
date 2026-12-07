@@ -83,7 +83,7 @@ void main() {
           isFalse);
       expect(
           aylaIsLocalMediaPath(
-              'https://s.ayla.trise.top:26211/api/v1/media/x/content'),
+              'https://s.ayla.example.com:26211/api/v1/media/x/content'),
           isFalse);
       expect(aylaIsLocalMediaPath('HTTPS://EXAMPLE.COM/a.m4a'), isFalse);
     });

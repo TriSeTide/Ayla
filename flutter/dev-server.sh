@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 FLUTTER="${FLUTTER_BIN:-E:/flutter-3.47.4/bin/flutter.bat}"
-: "${AYLA_API_BASE:=https://s.ayla.trise.top:26211}"
+: "${AYLA_API_BASE:=https://s.ayla.example.com:26211}"
 
 echo "后端 = $AYLA_API_BASE"
 exec "$FLUTTER" run -d windows --dart-define="AYLA_API_BASE=$AYLA_API_BASE" "$@"

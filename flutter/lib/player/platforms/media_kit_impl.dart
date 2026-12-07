@@ -154,7 +154,7 @@ class MediaKitHls implements HlsPlatformPlayer {
     // ---- 拉流入口的证书主机名声明（Windows 裸 IP 直连）------------------------
     //
     // 背景见 core/net/live_play_url.dart：Windows 的直播地址被重写到 volx 裸 IP
-    // （47.108.85.223:7882），而那里的证书 SAN 是 *.trise.top ⇒ 用 IP 连接必然
+    // （47.108.85.223:7882），而那里的证书 SAN 是 *.example.com ⇒ 用 IP 连接必然
     // hostname mismatch。
     //
     // ⚠️ 实测结论（2026-11-01，直接驱动本仓库打包的 libmpv-2.dll）：这个
@@ -166,7 +166,7 @@ class MediaKitHls implements HlsPlatformPlayer {
     // 那为什么还要设？这里只设 verifyhost：
     // 1. 它是 lavf 里**唯一**能「在仍校验证书链的前提下，把比对的主机名换成证书
     //    真正覆盖的名字」的入口（tls_host_name 在本构建中并不存在，实测被当作未知
-    //    选项静默忽略）。裸 IP 的证书比对必然失败，声明 verifyhost=live.trise.top
+    //    选项静默忽略）。裸 IP 的证书比对必然失败，声明 verifyhost=live.example.com
     //    之后，证书若真被校验，比对的是域名而不是 IP。
     // 2. 将来换一版「默认开启校验」的 ffmpeg 时，这行不会变成死代码，也不会因为
     //    IP 不匹配而直接黑屏。

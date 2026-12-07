@@ -166,7 +166,7 @@ ICE 本身全程稳定，不是 ICE 断开
 ```yaml
 turn:
   enabled: true
-  domain: live.trise.top
+  domain: live.example.com
   udp_port: 7881
   # relay 端口区间用 LiveKit 默认（30000-40000）。该区间没有经 frp 转发，
   # 因此走 TURN relay 的候选目前不可达 —— 详见 docs 里的排查记录。
@@ -189,11 +189,11 @@ turn:
 
 ```text
 浏览器 / Flutter
-  |  (1) 信令  wss://s.ayla.trise.top:26211/livekit  <- TCP，含 WebSocket Upgrade
-  |        （⚠️ 不要用 frp-one.com 当信令域名：证书 SAN 只有 *.trise.top，
-  |          浏览器会因证书不匹配拒绝 wss 握手。frp-one.com 只是隧道节点地址。）
+  |  (1) 信令  wss://s.ayla.example.com:26211/livekit  <- TCP，含 WebSocket Upgrade
+  |        （⚠️ 不要用 frp-provider.example.net 当信令域名：证书 SAN 只有 *.example.com，
+  |          浏览器会因证书不匹配拒绝 wss 握手。frp-provider.example.net 只是隧道节点地址。）
   v
-樱花 frps (frp-one.com = 218.65.97.108)  隧道 29680036
+樱花 frps (frp-provider.example.net = 218.65.97.108)  隧道 29680036
   |- proxy .Ayla    : 公网 26211/tcp -> 本机 127.0.0.1:443   (nginx)
   |- proxy .livekit : 公网 27882/udp -> 本机 127.0.0.1:7882  (中继)
   |
@@ -215,7 +215,7 @@ udp_port_align.py  监听 127.0.0.1:7882 -> 上游 172.28.112.155:27882（每客
 
 | 环节 | 地址 | 协议 | 证据 |
 |---|---|---|---|
-| 公网信令 | `wss://s.ayla.trise.top:26211/livekit` | TCP/443（frps 26211） | `nginx/nginx.conf:131-143`（443 块）+ 8080 块同名 location；证书 SAN `*.trise.top` |
+| 公网信令 | `wss://s.ayla.example.com:26211/livekit` | TCP/443（frps 26211） | `nginx/nginx.conf:131-143`（443 块）+ 8080 块同名 location；证书 SAN `*.example.com` |
 | 樱花隧道（网页/信令） | 公网 26211 → `127.0.0.1:443` | TCP | `frpc-sakura.log`：`[e75**1e6.Ayla] connect to local service [tcp://127.0.0.1:443]` |
 | nginx 反代 | `127.0.0.1:443` `location /livekit/` → `http://127.0.0.1:7880/` | HTTP/WS | `nginx.conf:131-143`（`proxy_buffering off`、read/send timeout 86400s） |
 | LiveKit 信令 | `127.0.0.1:7880` | TCP | `livekit.yaml: port: 7880`；`ss -tln` 见 `*:7880` |
@@ -226,8 +226,8 @@ udp_port_align.py  监听 127.0.0.1:7882 -> 上游 172.28.112.155:27882（每客
 
 > **信令为什么带 `/livekit` 前缀**：LiveKit 自己挂在根路径（`/rtc`），nginx 用
 > `proxy_pass http://127.0.0.1:7880/` 的**尾部斜杠**剥掉前缀。所以
-> `settings.LIVEKIT_WS_URL` 必须是 `wss://s.ayla.trise.top:26211/livekit`（末尾不带斜杠）；
-> **不能用 `frp-one.com`**：证书 SAN 是 `*.trise.top`，域名不匹配会让浏览器拒绝 wss 握手。
+> `settings.LIVEKIT_WS_URL` 必须是 `wss://s.ayla.example.com:26211/livekit`（末尾不带斜杠）；
+> **不能用 `frp-provider.example.net`**：证书 SAN 是 `*.example.com`，域名不匹配会让浏览器拒绝 wss 握手。
 > `backend/config/settings.py:302` 已写明该约束。
 
 ---
@@ -241,13 +241,13 @@ udp_port_align.py  监听 127.0.0.1:7882 -> 上游 172.28.112.155:27882（每客
 
 | 用途 | 正确地址 | 不要用 |
 |---|---|---|
-| 网页 / API / 信令 | `https://s.ayla.trise.top:26211` | `frp-one.com`（证书不匹配）、`ayla.trise.top`（CF 入口，非标端口不通） |
-| LiveKit 信令 | `wss://s.ayla.trise.top:26211/livekit` | `wss://frp-one.com:26211/livekit` |
+| 网页 / API / 信令 | `https://s.ayla.example.com:26211` | `frp-provider.example.net`（证书不匹配）、`ayla.example.com`（CF 入口，非标端口不通） |
+| LiveKit 信令 | `wss://s.ayla.example.com:26211/livekit` | `wss://frp-provider.example.net:26211/livekit` |
 | 媒体（ICE） | `218.65.97.108:27882/udp`（LiveKit 自己通告，无需配置） | — |
 
-证书 SAN 实测：`DNS:*.trise.top, DNS:s.ayla.trise.top, DNS:trise.top`。
-**`frp-one.com` 不在 SAN 内** ⇒ 浏览器用它连 wss 会 TLS 校验失败，信令直接建立不了。
-`frp-one.com` 只是樱花隧道节点的域名（解析到 218.65.97.108），不是对外的应用域名。
+证书 SAN 实测：`DNS:*.example.com, DNS:s.ayla.example.com, DNS:example.com`。
+**`frp-provider.example.net` 不在 SAN 内** ⇒ 浏览器用它连 wss 会 TLS 校验失败，信令直接建立不了。
+`frp-provider.example.net` 只是樱花隧道节点的域名（解析到 218.65.97.108），不是对外的应用域名。
 
 #### (2) 后端 `backend/.env` 必须项
 
@@ -255,7 +255,7 @@ udp_port_align.py  监听 127.0.0.1:7882 -> 上游 172.28.112.155:27882（每客
 # 2026-10-28：不再有 VOICE_MEDIA_TRANSPORT / VOICE_RELAY_WS_BASE（中继与回退已删除）
 LIVEKIT_API_KEY=ayla-livekit
 LIVEKIT_API_SECRET=<必须与 livekit.yaml 的 keys 完全一致>        # ★ 见 (3)
-LIVEKIT_WS_URL=wss://s.ayla.trise.top:26211/livekit
+LIVEKIT_WS_URL=wss://s.ayla.example.com:26211/livekit
 LIVEKIT_TOKEN_TTL_SECONDS=600
 ```
 
@@ -280,8 +280,8 @@ E=$(grep -oP "(?<=^LIVEKIT_API_SECRET=).*" ~/Elysia/ayla-deploy/backend/.env | t
 
 | 块 | 服务对象 | 缺了会怎样 |
 |---|---|---|
-| `listen 127.0.0.1:443 ssl` | 樱花入口（`s.ayla.trise.top:26211`） | 信令 404 / 落到 SPA |
-| `listen 127.0.0.1:8080` | Cloudflare 回源（`ayla.trise.top`） | `/livekit/` 落到 SPA 兜底返回 `index.html`，WebSocket 握手必失败 |
+| `listen 127.0.0.1:443 ssl` | 樱花入口（`s.ayla.example.com:26211`） | 信令 404 / 落到 SPA |
+| `listen 127.0.0.1:8080` | Cloudflare 回源（`ayla.example.com`） | `/livekit/` 落到 SPA 兜底返回 `index.html`，WebSocket 握手必失败 |
 
 两步验证（响应体必须是 `OK` 两字节，**不是 HTML**）：
 ```bash
@@ -293,13 +293,13 @@ printf "8080 => "; curl -s  http://127.0.0.1:8080/livekit/ | head -c 20; echo
 
 ```bash
 # ① 后端下发的 media 是否指向正确地址、token 是否裸 pk
-curl -s -X POST "https://s.ayla.trise.top:26211/api/v1/voice/channels/1/join/" \
+curl -s -X POST "https://s.ayla.example.com:26211/api/v1/voice/channels/1/join/" \
   -H "Authorization: Bearer <access>" -H 'Content-Type: application/json' -d '{}' \
   | python3 -m json.tool | grep -E 'transport|url|identity|room_name'
-# 期望 transport=livekit、url=wss://s.ayla.trise.top:26211/livekit、identity 为裸数字 id
+# 期望 transport=livekit、url=wss://s.ayla.example.com:26211/livekit、identity 为裸数字 id
 
 # ② 用该 token 真正建一次 WebRTC（harness）
-node run.mjs --url wss://s.ayla.trise.top:26211/livekit --token <token> --room <room>
+node run.mjs --url wss://s.ayla.example.com:26211/livekit --token <token> --room <room>
 # 期望 ICE=connected、selected pair 为 udp prflx -> 218.65.97.108:27882
 ```
 
@@ -413,7 +413,7 @@ port: 7880                     # (1) 信令端口，nginx 反代到 127.0.0.1:78
 rtc:
   tcp_port: 0                  # (2) 关掉 TCP 回落候选：客户端实测 tcp host :9 候选全部不可用
   udp_port: 27882              # (3) 必须 = 公网入口端口（LiveKit 原样写进 candidate，§4.1）
-  node_ip: 218.65.97.108       # (4) 公网侧可达 IP（樱花节点 = frp-one.com 的解析结果）
+  node_ip: 218.65.97.108       # (4) 公网侧可达 IP（樱花节点 = frp-provider.example.net 的解析结果）
   use_external_ip: false       # (5) 关闭外网 IP 探测：node_ip 已显式给定，别让它被覆盖
 
 keys:
@@ -567,7 +567,7 @@ frp 的 UDP 代理在本方案里**工作正常**（§1.1、§7）。
 | # | 文件 | 改写后的行号 | 原句（误判） | 改写成了什么 |
 |---|---|---|---|---|
 | 1 | [`docs/flutter/01-web现状盘点.md`](../flutter/01-web现状盘点.md) | **:229**（标题）/:231（正文）/:233（补充） | 「LiveKit 已整体退役（2026-09-12 起）：frp 穿透下 UDP 源地址被改写，WebRTC/TURN 媒体面不可用 → 唯一传输为 WS 音频中继」 | ① :229 标题改为「语音：媒体面双路（LiveKit 单 UDP 端口 = 现网 \| WS 音频中继 = 回滚路径）」；② :231 改为「**LiveKit 基础设施已于 2026-10-27 重新部署并实测通过**…那次退役的根因**已被实测证伪**」；③ :233 新增一段「现网媒体面为 LiveKit（2026-10-28 起中继已删除）」 |
-| 2 | [`docs/服务器半容器化部署方案.md`](../服务器半容器化部署方案.md) | **:275-279** | 「LiveKit 已于 2026-09-12 整体退役（UDP 源地址被 frp 改写，WebRTC/TURN 不可用），改走 ws 音频中继。LIVEKIT_* 变量不再使用」 | 改为「媒体面 = LiveKit 单 UDP 端口（公网 218.65.97.108:27882/udp，信令 wss://frp-one.com:26211/livekit），2026-10-27 实测通过」+「退役结论已证伪」+「2026-10-28 起中继与回退已删除，只剩 LiveKit」 |
+| 2 | [`docs/服务器半容器化部署方案.md`](../服务器半容器化部署方案.md) | **:275-279** | 「LiveKit 已于 2026-09-12 整体退役（UDP 源地址被 frp 改写，WebRTC/TURN 不可用），改走 ws 音频中继。LIVEKIT_* 变量不再使用」 | 改为「媒体面 = LiveKit 单 UDP 端口（公网 218.65.97.108:27882/udp，信令 wss://frp-provider.example.net:26211/livekit），2026-10-27 实测通过」+「退役结论已证伪」+「2026-10-28 起中继与回退已删除，只剩 LiveKit」 |
 | 3 | [`docs/flutter/02-复刻评估与方案.md`](../flutter/02-复刻评估与方案.md) | **:183** | 「备选：降级为服务端转码 WebRTC 直连（frp 限制下不可行——web 端已退役 LiveKit 的教训要尊重）」 | 改为「备选：直接接 LiveKit WebRTC——frp **已实测可承载**…」，并注明旧的「frp 限制下不可行」是 2026-09-12 的误判（同文档 §8） |
 | 4 | [`docs/flutter/04-审计结论.md`](../flutter/04-审计结论.md) | **:43** | 「LiveKit 退役属实（全 src 无 livekit-client import，wsRelayRoom.ts:2『替代 livekit-client』）」 | 拆成两件事并分别定性：**①「当时全 src 无 livekit-client import」是审计时点的事实，仍成立**；**②「退役根因 = frp 改写 UDP 源地址」是误判，已证伪** |
 | 5 | [`docs/flutter/05-实施提示.md`](../flutter/05-实施提示.md) | **:4** | 「语音=WS 音频中继 48kHz 单声道 Opus（LiveKit 已退役）」 | 改为「语音=LiveKit 单 UDP 端口媒体面（27882），2026-10-28 起中继与回退已删除」，并注明退役结论已证伪 |
@@ -626,14 +626,14 @@ frp 的 UDP 代理在本方案里**工作正常**（§1.1、§7）。
 flutter run -d windows -t tool/voice_probe.dart \
   --dart-define=VOICE_USER=test --dart-define=VOICE_PASS=12345678 \
   --dart-define=VOICE_CHANNEL=1 \
-  --dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211
+  --dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211
 
 # 端 B（Android 模拟器；必须带 skip 参数，本仓库 Gradle 8.12 < Flutter 要求的 8.14）
 flutter run -d emulator-5554 -t tool/voice_probe.dart \
   --android-skip-build-dependency-validation \
   --dart-define=VOICE_USER=probe2 --dart-define=VOICE_PASS=12345678 \
   --dart-define=VOICE_CHANNEL=1 \
-  --dart-define=AYLA_API_BASE=https://s.ayla.trise.top:26211
+  --dart-define=AYLA_API_BASE=https://s.ayla.example.com:26211
 ```
 
 两端每 3 秒打印一行 RTP 统计（`[lk] LOCAL tx ...` / `[lk] REMOTE <id> rx ...`），
@@ -760,7 +760,7 @@ ss -uln | grep 27882
 #   期望：172.28.112.155:27882 等网卡地址；出现 127.0.0.1:27882 说明看错了进程
 
 # (3) 信令通、候选端口正确
-curl -sS -o /dev/null -w '%{http_code}\n' https://s.ayla.trise.top:26211/livekit/rtc/validate
+curl -sS -o /dev/null -w '%{http_code}\n' https://s.ayla.example.com:26211/livekit/rtc/validate
 docker logs ayla-livekit --since 10m 2>&1 | grep -o 'udp4 host [0-9.]*:[0-9]*' | sort -u
 #   期望：只有 218.65.97.108:27882
 
@@ -836,12 +836,12 @@ $ journalctl -t livekit-udp-align --no-pager -o short-iso | tail -5
 ```bash
 cd Ayla/.workbuddy/evidence/livekit-udp/webrtc/probe
 # api-secret 从服务器 ~/Elysia/ayla-deploy/livekit.yaml 的 keys 段取（不入库）
-node run.mjs --url wss://s.ayla.trise.top:26211/livekit \
+node run.mjs --url wss://s.ayla.example.com:26211/livekit \
   --api-key ayla-livekit --api-secret <secret> \
   --room "ayla-probe-$(date +%s)" --clients 3 --duration 25000 --out ../out/repro-3
 
 # 长时 + 丢包统计（§1.4 的复现条件）：5 人 300 s，逐区间统计
-node run.mjs --url wss://s.ayla.trise.top:26211/livekit \
+node run.mjs --url wss://s.ayla.example.com:26211/livekit \
   --api-key ayla-livekit --api-secret <secret> \
   --room "ayla-probe-$(date +%s)" --clients 5 --duration 300000 --sample-ms 3000 \
   --out ../out/repro-5-long
@@ -903,7 +903,7 @@ node run.mjs --url wss://s.ayla.trise.top:26211/livekit \
 
 | 事实 | 命令 |
 |---|---|
-| 公网入口 IP | `getent hosts frp-one.com` → `218.65.97.108` |
+| 公网入口 IP | `getent hosts frp-provider.example.net` → `218.65.97.108` |
 | 中继监听与上游 | `ss -uln \| grep 7882`；`tail -3 ~/Elysia/ayla-deploy/livekit-udp/udp_align.log` |
 | ICE mux 绑定的地址集 | `ss -uln \| grep 27882` |
 | 候选里的 IP:PORT | `docker logs ayla-livekit --since 10m 2>&1 \| grep -o 'udp4 host [0-9.]*:[0-9]*' \| sort -u` |
