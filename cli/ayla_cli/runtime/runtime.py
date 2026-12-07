@@ -870,7 +870,11 @@ class Runtime:
                 keyword = str(parsed.args[1]).lower()
                 if keyword in ("add", "rename", "mute", "delete"):
                     return self._group_subgroup_manage(parsed, keyword)
-                return self._open_group_subgroup(parsed, parsed.args[1])
+                page = self._open_group_subgroup(parsed, parsed.args[1])
+                extra = [str(item) for item in parsed.args[2:]]
+                if extra:
+                    page = self._send_on_opened_group(page, "chat", extra)
+                return page
             raise make_error(
                 "INVALID_COMMAND",
                 "用法：gr | gr open <群id> <tab> | gr tab <tab> | gr subgroup <id>",
@@ -950,7 +954,16 @@ class Runtime:
         target = args[1]
         if kind == "group":
             tab = args[2].lower() if len(args) > 2 else "chat"
-            return self._open_group_tab(target, tab, parsed)
+            extra = [str(item) for item in args[3:]]
+            if extra and parsed.options.get("text") is not None:
+                raise make_error(
+                    "INVALID_COMMAND",
+                    "gr open 不能同时使用位置内容与 --text；二选一",
+                )
+            page = self._open_group_tab(target, tab, parsed)
+            if extra:
+                page = self._send_on_opened_group(page, tab, extra)
+            return page
         conv = self._resolve_conversation(target, expected_kind=kind)
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
@@ -2099,6 +2112,43 @@ class Runtime:
     # ------------------------------------------------------------------
     # Phase 2: group tabs
     # ------------------------------------------------------------------
+    def _send_on_opened_group(self, page: Page, tab: str, extra: list[str]) -> Page:
+        """One-shot reply: gr open <群id> chat [text|image] <内容/路径>.
+
+        Mirrors chats open <用户id> [text|image] <内容> so an agent can answer
+        a group message with one command instead of opening the page first.
+        """
+        if self._normalize_group_tab(tab) != "chat":
+            raise make_error(
+                "INVALID_COMMAND",
+                "只有 chat 页能直接发消息；其他 tab 请先 gr open <群id> chat",
+            )
+        msg_type = "text"
+        first = extra[0].lower() if extra else ""
+        if first in ("text", "image"):
+            msg_type = first
+            content = " ".join(extra[1:]).strip()
+        elif first in ("mixed", "voice", "video", "file", "emoji"):
+            raise make_error("UNSUPPORTED", "暂不支持的消息类型：" + first)
+        else:
+            content = " ".join(extra).strip()
+        if not content:
+            raise make_error("INVALID_COMMAND", "消息内容为空")
+        if msg_type == "text":
+            return self._send_text_on_page(page, content)
+        uploaded = self.client.upload_image(content)
+        media_id = self._extract_media_id(uploaded)
+        if not media_id:
+            raise MediaError("图片上传未返回 media_id")
+        payload: dict[str, Any] = {
+            "segments": [{"type": "image", "media_id": str(media_id)}],
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        data = page.data or {}
+        if data.get("conv_type") == "group" and data.get("subgroup_id") is not None:
+            payload["subgroup_id"] = data.get("subgroup_id")
+        return self._send_payload_on_page(page, payload)
+
     def _open_group_tab(
         self,
         target: str,

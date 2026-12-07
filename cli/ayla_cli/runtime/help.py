@@ -31,6 +31,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "群页（群列表、主页、群内 tab）",
         [
             ("gr open <群id> chat", "群聊（默认）"),
+            ("gr open <群id> chat [text|image] <内容/路径>", "打开群聊并直接发言"),
             ("gr open <群id> voice", "群内语音房列表"),
             ("gr open <群id> live", "群内直播列表"),
             ("gr open <群id> posts", "群内帖子"),

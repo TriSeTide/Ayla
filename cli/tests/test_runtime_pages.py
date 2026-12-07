@@ -780,6 +780,52 @@ def test_home_without_groups_shows_empty_state(tmp_path):
         runtime.close()
 
 
+def test_gr_open_chat_can_send_text_in_one_command(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("gr open g1 chat text 收到，马上处理")
+        assert result.ok, result.error
+        assert result.page.route == "/group/g1/chat"
+        assert client.sent[-1][0] == "g1"
+        assert client.sent[-1][1]["type"] == "text"
+        assert client.sent[-1][1]["content"] == "收到，马上处理"
+        assert client.sent[-1][1]["subgroup_id"] == "sg1"
+
+        # Bare content after the tab is a text reply as well.
+        runtime.execute("gr open g1 chat 第二条")
+        assert client.sent[-1][1]["content"] == "第二条"
+    finally:
+        runtime.close()
+
+
+def test_gr_open_chat_image_and_non_chat_tab_guard(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("gr open g1 chat image C:/tmp/pic.png")
+        assert result.ok, result.error
+        payload = client.sent[-1][1]
+        assert payload["segments"][0]["type"] == "image"
+        assert payload["subgroup_id"] == "sg1"
+
+        bad = runtime.execute("gr open g1 voice text 不该发出")
+        assert not bad.ok
+        assert "chat" in bad.error
+    finally:
+        runtime.close()
+
+
+def test_gr_subgroup_can_send_text_in_one_command(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("gr open g1 chat")
+        page = runtime.execute("gr subgroup sg2 text 子群回复").page
+        assert page.data["subgroup_id"] == "sg2"
+        assert client.sent[-1][1]["content"] == "子群回复"
+        assert client.sent[-1][1]["subgroup_id"] == "sg2"
+    finally:
+        runtime.close()
+
+
 def test_group_tabs_all_scenes(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:
