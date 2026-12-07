@@ -5689,6 +5689,12 @@ class Runtime:
             return
 
         base_url = getattr(self.client, "base_url", None)
+        ensure = getattr(self.client, "ensure_access_token", None)
+        if callable(ensure):
+            try:
+                ensure()
+            except Exception:
+                logger.debug("token refresh before WS failed", exc_info=True)
         token = getattr(self.client, "access_token", None)
         if not base_url or not token:
             # No session yet: execute() retries after a successful login.
@@ -5741,6 +5747,12 @@ class Runtime:
                 return
 
     def _ws_credentials(self) -> tuple[str | None, str | None]:
+        ensure = getattr(self.client, "ensure_access_token", None)
+        if callable(ensure):
+            try:
+                ensure()
+            except Exception:
+                logger.debug("token refresh for extra WS failed", exc_info=True)
         base_url = getattr(self.client, "base_url", None)
         token = getattr(self.client, "access_token", None)
         return (str(base_url) if base_url else None, str(token) if token else None)

@@ -259,6 +259,36 @@ class AuthAPI:
             return data
         return {}
 
+    def ensure_access_token(self, skew_seconds: int = 60) -> str | None:
+        """Return a usable access token, refreshing it when expiring/expired.
+
+        WebSocket handshakes cannot trigger the REST 401 refresh path, so
+        sockets must ask for a fresh token before connecting.
+        """
+        token = self._access_token
+        if token and not self._token_expiring(token, skew_seconds):
+            return token
+        if not self._refresh_token:
+            return token
+        with self._lock:
+            if self._access_token == token:
+                try:
+                    self._refresh_locked()
+                except AuthError:
+                    return self._access_token
+        return self._access_token
+
+    @staticmethod
+    def _token_expiring(token: str, skew_seconds: int) -> bool:
+        try:
+            payload = token.split(".")[1]
+            payload += "=" * (-len(payload) % 4)
+            data = json.loads(base64.urlsafe_b64decode(payload.encode()))
+            exp = float(data.get("exp") or 0)
+        except Exception:
+            return False
+        return bool(exp) and time.time() >= exp - skew_seconds
+
     def current_user(self, force: bool = False) -> dict[str, Any]:
         if self._user and not force:
             return self._user

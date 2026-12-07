@@ -156,6 +156,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.accept()
 
     async def disconnect(self, code):
+        # connect() may have rejected an unauthenticated socket before self.user
+        # was assigned; disconnect still runs and must not raise.
+        if getattr(self, "user", None) is None:
+            return
         for conv_id in getattr(self, "subscribed", set()):
             await self.channel_layer.group_discard(
                 f"chat_conv_{conv_id}", self.channel_name
